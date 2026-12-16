@@ -36,8 +36,8 @@ services:
       # Cuentas que no son uso real (internas, QA, la batería de evaluación).
       LEIA_EXCLUIR_USUARIOS: ${LEIA_EXCLUIR_USUARIOS:-dacuna,admin,cpardave,dbaldeon}
       GDP_EXCLUIR_EMAILS: ${GDP_EXCLUIR_EMAILS:-evaluacion@prestamype.com,qa@prestamype.com}
-      # Vacío: todavía no se decidió qué cuentas del Agente CS son de prueba.
-      ANALYST_EXCLUIR_USUARIOS: ${ANALYST_EXCLUIR_USUARIOS:-}
+      # Cuentas internas del Agente CS: se comparan contra la parte local del correo.
+      ANALYST_EXCLUIR_USUARIOS: ${ANALYST_EXCLUIR_USUARIOS:-dacuna,dbaldeon}
       HOST: 0.0.0.0
       PORT: 8080
     volumes:

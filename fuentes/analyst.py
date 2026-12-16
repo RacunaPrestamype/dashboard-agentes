@@ -36,11 +36,11 @@ MEMORIA_POR_DEFECTO = "prod_analyst_agent_memory-gHFPoM4f9d"
 POOL_POR_DEFECTO = "prod-analyst-agent-users"
 REGION_POR_DEFECTO = "us-east-1"
 
-# Vacío a propósito. En LeIA y GDP la lista de cuentas internas ya estaba
-# decidida en esos repos; acá no la decidió nadie, y `dacuna` sola es un cuarto
-# del tráfico del agente: esconderla por defecto sería falsear el uso. Cuando se
-# sepa cuáles son de prueba, se ponen en ANALYST_EXCLUIR_USUARIOS.
-EXCLUIDOS_POR_DEFECTO = ""
+# Cuentas internas, las mismas que LeIA deja fuera: no son uso del equipo de CS,
+# y `dacuna` sola es cerca de un tercio de las consultas del agente. Se comparan
+# contra el nombre ya resuelto (parte local del correo, o el UUID corto si
+# Cognito no lo tiene). ANALYST_EXCLUIR_USUARIOS pisa esta lista.
+EXCLUIDOS_POR_DEFECTO = "dacuna,dbaldeon"
 
 # Un mapeo a mano actorId -> nombre, para lo que Cognito no resuelve. Opcional.
 MAPA_PATH = Path(__file__).resolve().parent.parent / "actors_map.json"

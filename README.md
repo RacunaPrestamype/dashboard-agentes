@@ -100,16 +100,20 @@ Todo por variables de entorno; ninguna es obligatoria.
 | `AWS_PROFILE`              | `prod`                                        | la sesión de AWS para el Agente CS |
 | `ANALYST_MEMORY_ID`        | `prod_analyst_agent_memory-gHFPoM4f9d`        | la memoria de AgentCore que se lee |
 | `ANALYST_COGNITO_POOL`     | *(se busca por nombre)*                       | el user pool del que salen los nombres |
-| `ANALYST_EXCLUIR_USUARIOS` | *(vacío)*                                     | ver abajo |
+| `ANALYST_EXCLUIR_USUARIOS` | `dacuna,dbaldeon`                             | ver abajo |
 | `HOST` / `PORT`            | `0.0.0.0` / `8080`                            | dónde escucha `serve.py` |
 | `PUERTO_TABLERO`           | `8095`                                        | puerto publicado por compose |
 | `UID_HOST` / `GID_HOST`    | `1000`                                        | con qué usuario corre el contenedor, para poder leer `~/.aws` |
 
-**El Agente CS no excluye a nadie por defecto.** En LeIA y GDP la lista de cuentas
-internas ya estaba decidida en esos repos; acá no la decidió nadie todavía, y
-`dacuna` sola es un cuarto del tráfico del agente: esconderla por defecto sería
-falsear el uso. Cuando se sepa cuáles son de prueba, van en
-`ANALYST_EXCLUIR_USUARIOS`.
+**El Agente CS excluye `dacuna` y `dbaldeon`**, las mismas cuentas internas que
+deja fuera LeIA: no son uso del equipo de CS, y `dacuna` sola es cerca de un
+tercio de las consultas del agente. Se comparan contra el nombre ya resuelto (la
+parte local del correo); un actor que Cognito no resuelve se excluye por su UUID
+corto o poniéndole nombre en `actors_map.json`.
+
+**El Agente CS solo tiene los últimos 90 días.** La memoria de AgentCore borra
+cada evento a los 90 días (`eventExpiryDuration`), y el tablero no guarda copia:
+las semanas más viejas de ese agente se van vaciando solas.
 
 ### El tablero nunca escribe
 
