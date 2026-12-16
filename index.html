@@ -448,7 +448,7 @@
         <div class="head"><span class="bar"></span>
           <h2>% de uso por usuario</h2>
         </div>
-        <p class="sub">Cada persona conserva su color en todas las semanas</p>
+        <p class="sub">Top 7 de la semana · el resto en «Otros» · cada persona conserva su color</p>
         <div class="chartbox uso" id="usoBox"><canvas id="usoChart"></canvas>
           <div class="vacio" id="vacioUso"></div>
         </div>
@@ -502,14 +502,19 @@
     let DATA = window.DASHBOARD_DATA || {};
     let META = window.DASHBOARD_META || {};
 
-    /* Gris solo para quien no trae color en META.colores, que no debería pasar:
-       cada persona tiene el suyo (colores.py). Queda por un data.js viejo. */
+    /* Gris para «Otros» en el gráfico de uso, y para quien no trae color en
+       META.colores, que no debería pasar: cada persona tiene el suyo
+       (colores.py). Eso queda por un data.js viejo. */
     const SIN_COLOR = "#9ca3af";
 
     /* Alto de cada fila del gráfico de uso: con muchas personas el gráfico crece
        hacia abajo en vez de afinar las barras hasta que no se lean. */
     const ALTO_FILA = 34;
     const ALTO_MIN = 220;
+
+    /* Barras del gráfico de uso: las 7 personas que más consultaron y la 8.ª es
+       «Otros», con el resto junto. */
+    const MAX_BARRAS = 8;
 
     const agenteSel = document.getElementById("agenteSel");
     const sel = document.getElementById("weekSel");
@@ -613,38 +618,40 @@
     });
 
     /* ============ 2) BARRAS HORIZONTALES: % de uso por usuario ============ */
-    /* Una barra por persona, de mayor a menor. Reemplaza al pie, que pintaba por
-       puesto (el 1.º siempre verde, el 2.º siempre azul…) y al cambiar de semana
-       la misma persona cambiaba de color. Acá el color es el de la persona —el
-       mismo que en las líneas— y el nombre va en el eje, así que no hace falta
-       juntar a nadie en «Otros» para que la leyenda entre. */
+    /* Una barra por persona, de mayor a menor, hasta 7; la 8.ª es «Otros».
+       Reemplaza al pie, que pintaba por puesto (el 1.º siempre verde, el 2.º
+       siempre azul…) y al cambiar de semana la misma persona cambiaba de color.
+       Acá el color es el de la persona —el mismo que en las líneas— y «Otros» va
+       en gris: no es nadie a quien seguir. Cada barra dice cantidad - %. */
     const usoChart = new Chart(document.getElementById("usoChart"), {
       type: "bar",
       plugins: [ChartDataLabels],   // solo este gráfico lleva rótulos
       data: {
         labels: [], datasets: [{
-          label: "% de uso", data: [], consultas: [], backgroundColor: [],
+          label: "% de uso", data: [], consultas: [], personas: [], backgroundColor: [],
           borderRadius: 4, borderSkipped: "start", maxBarThickness: 24
         }]
       },
       options: {
         indexAxis: "y",
         responsive: true, maintainAspectRatio: false,
-        layout: { padding: { right: 48 } },   // lugar para el % al final de la barra
+        layout: { padding: { right: 76 } },   // lugar para «cantidad - %» al final
         plugins: {
           legend: { display: false },
           tooltip: {
             callbacks: {
               label: c => {
                 const n = c.dataset.consultas[c.dataIndex];
-                return ` ${n} ${n === 1 ? "consulta" : "consultas"} (${c.raw.toFixed(1)}%)`;
+                const p = c.dataset.personas[c.dataIndex];
+                return ` ${n} ${n === 1 ? "consulta" : "consultas"} (${c.raw.toFixed(1)}%)`
+                  + (p ? ` · ${p} personas` : "");
               }
             }
           },
           datalabels: {
             anchor: "end", align: "end", offset: 4, clamp: true,
             color: "#2C3E50", font: { family: "'Poppins', sans-serif", weight: "600", size: 11.5 },
-            formatter: v => v.toFixed(1) + "%"
+            formatter: (v, ctx) => `${ctx.dataset.consultas[ctx.dataIndex]} - ${v.toFixed(1)}%`
           }
         },
         scales: {
@@ -714,15 +721,26 @@
       document.getElementById("kpiAvg").textContent = (total / dias.length).toFixed(1);
       document.getElementById("kpiPeak").textContent = pico;
 
-      /* Uso por usuario: todos los de la semana, de mayor a menor */
+      /* Uso por usuario: los 7 que más consultaron y el resto junto en «Otros»,
+         que va última aunque sume más que alguno de arriba. Con 8 personas justas
+         se ven las 8: un «Otros» de una sola persona escondería un nombre sin
+         ahorrar lugar. */
       const ranking = usuarios
         .map(u => ({ u, total: totalUsuarioSemana(agente, semana, u) }))
         .sort((a, b) => b.total - a.total);
-      usoBox.style.height = Math.max(ALTO_MIN, ranking.length * ALTO_FILA) + "px";
-      usoChart.data.labels = ranking.map(r => r.u);
-      usoChart.data.datasets[0].data = ranking.map(r => total ? r.total / total * 100 : 0);
-      usoChart.data.datasets[0].consultas = ranking.map(r => r.total);
-      usoChart.data.datasets[0].backgroundColor = ranking.map(r => colorDe(r.u));
+      const filas = ranking.length > MAX_BARRAS ? ranking.slice(0, MAX_BARRAS - 1) : ranking;
+      const resto = ranking.slice(filas.length);
+      const barras = filas.map(r => ({ ...r, color: colorDe(r.u), personas: 0 }));
+      if (resto.length) barras.push({
+        u: "Otros", total: resto.reduce((a, r) => a + r.total, 0),
+        color: SIN_COLOR, personas: resto.length
+      });
+      usoBox.style.height = Math.max(ALTO_MIN, barras.length * ALTO_FILA) + "px";
+      usoChart.data.labels = barras.map(r => r.u);
+      usoChart.data.datasets[0].data = barras.map(r => total ? r.total / total * 100 : 0);
+      usoChart.data.datasets[0].consultas = barras.map(r => r.total);
+      usoChart.data.datasets[0].personas = barras.map(r => r.personas);
+      usoChart.data.datasets[0].backgroundColor = barras.map(r => r.color);
       usoChart.update();
 
       /* Líneas: una por usuario, a lo largo de los días */

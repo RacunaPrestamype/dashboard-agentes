@@ -24,8 +24,9 @@ Arriba, cuatro KPIs de la semana elegida: **total**, **usuarios activos**,
 
 Abajo, los tres gráficos del tablero de LeIA:
 
-- **Barras horizontales — % de uso por usuario.** Todas las personas que
-  usaron el agente en la semana, de mayor a menor. Responde *quién* está
+- **Barras horizontales — % de uso por usuario.** Las 7 personas que más
+  usaron el agente en la semana, de mayor a menor, y una octava barra «Otros»
+  con el resto. Cada barra dice cantidad y porcentaje. Responde *quién* está
   usando el agente.
 - **Barras — por semana.** Todas las semanas desde la primera, con la elegida
   resaltada. Clic en una barra la selecciona. Responde *cómo viene la adopción*.
