@@ -63,9 +63,17 @@ def _excluidos() -> set[str]:
 
 
 def _cliente(servicio: str):
+    """Un cliente con las credenciales que hay en ~/.aws EN ESTE MOMENTO.
+
+    `boto3.client()` cuelga de la sesión por defecto del proceso, que lee las
+    credenciales una sola vez y se queda con ellas. serve.py corre semanas y la
+    sesión MFA de ~/.aws se renueva a diario: /salud seguía usando la del día en
+    que arrancó el contenedor y daba ExpiredTokenException con credenciales
+    vigentes en disco. Una sesión nueva por cliente relee el archivo cada vez.
+    """
     import boto3
     from botocore.config import Config
-    return boto3.client(servicio, region_name=region(), config=Config(
+    return boto3.session.Session().client(servicio, region_name=region(), config=Config(
         max_pool_connections=HILOS, retries={"max_attempts": 5, "mode": "adaptive"}))
 
 
