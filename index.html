@@ -568,7 +568,10 @@
       const previa = sel.value;
       const semanas = semanasDe(agente);
       sel.innerHTML = "";
-      semanas.forEach(s => { const o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
+      // De la más actual a la más antigua: casi siempre se busca una reciente.
+      // Solo se invierte el desplegable; `semanas` sigue en orden cronológico,
+      // que es el que usan el eje de barras y el clic en una barra.
+      [...semanas].reverse().forEach(s => { const o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       // Se conserva la semana elegida solo si el agente nuevo tuvo movimiento en
       // ella: así comparar la misma semana entre agentes funciona, pero cambiar a
       // uno que esa semana no se usó no deja la pantalla en blanco como si el
