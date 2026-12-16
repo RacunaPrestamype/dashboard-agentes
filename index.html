@@ -502,8 +502,8 @@
     let DATA = window.DASHBOARD_DATA || {};
     let META = window.DASHBOARD_META || {};
 
-    /* Gris para quien no trae color en META.colores: los que quedan fuera de los
-       ocho tonos (ver PALETA en build_data.py), o un data.js viejo. */
+    /* Gris solo para quien no trae color en META.colores, que no debería pasar:
+       cada persona tiene el suyo (colores.py). Queda por un data.js viejo. */
     const SIN_COLOR = "#9ca3af";
 
     /* Alto de cada fila del gráfico de uso: con muchas personas el gráfico crece

@@ -28,47 +28,25 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import colores
 from fuentes import AGENTES, base
 
 OUT_PATH = Path(__file__).resolve().parent / "data.js"
-
-# Colores por persona. Son los que permiten seguir a alguien de una semana a otra
-# en las barras de uso y en las líneas, así que salen de la persona y nunca del
-# puesto que ocupa esa semana.
-#
-# Ocho tonos categóricos validados: se distinguen entre sí también con
-# daltonismo, y el orden es parte de eso. No se repiten: con más de ocho personas,
-# dos con el mismo color se confundirían justo en lo que el color tiene que
-# resolver. Los ocho van a quienes más consultaron en toda la historia del agente
-# —los que más se buscan en el gráfico— y el resto va en gris; el nombre en el eje
-# sigue diciendo quién es.
-PALETA = ["#257de0", "#f47230", "#00b894", "#f2a600",
-          "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-SIN_COLOR = "#9ca3af"
-
 
 def _total(semanas: dict) -> int:
     return sum(sum(sum(v) for v in s["usuarios"].values()) for s in semanas.values())
 
 
-def colores(semanas: dict) -> dict[str, str]:
-    """Usuario -> color, el mismo en todas las semanas del agente."""
+def _por_uso(semanas: dict) -> list[str]:
+    """Usuarios de mayor a menor uso en toda la historia del agente; a igual
+    total, el que apareció primero. Es el orden en que reciben color los que
+    todavía no tienen: así la primera vez los ocho colores validados van a
+    quienes más se buscan en el gráfico."""
     totales: dict[str, int] = {}
     for s in semanas.values():
         for u, dias in s["usuarios"].items():
             totales[u] = totales.get(u, 0) + sum(dias)
-
-    usuarios = base.usuarios_de(semanas)            # orden de primera aparición
-    # sorted es estable: a igual total, gana el que apareció primero
-    con_color = set(sorted(usuarios, key=lambda u: -totales[u])[:len(PALETA)])
-
-    # Entre los que llevan color, el tono sigue el orden de aparición y no el del
-    # total: si dos se cruzan en el acumulado, no intercambian colores al
-    # regenerar. Un color solo cambia si alguien entra o sale de los ocho.
-    resultado, siguiente = {}, iter(PALETA)
-    for u in usuarios:
-        resultado[u] = next(siguiente) if u in con_color else SIN_COLOR
-    return resultado
+    return sorted(base.usuarios_de(semanas), key=lambda u: -totales[u])
 
 
 def recolectar(claves: list[str]) -> tuple[dict, dict]:
@@ -88,14 +66,20 @@ def recolectar(claves: list[str]) -> tuple[dict, dict]:
     return eventos, estado
 
 
-def construir(eventos: dict, estado: dict, ahora: datetime) -> tuple[dict, dict]:
-    """Los eventos de todas las fuentes -> (datos, meta) tal como los lee el front."""
+def construir(eventos: dict, estado: dict, ahora: datetime,
+              asignados: dict) -> tuple[dict, dict]:
+    """Los eventos de todas las fuentes -> (datos, meta) tal como los lee el front.
+
+    `asignados` es {agente: {usuario: color}} con los colores ya fijados (lo que
+    hay en colores.json). Se actualiza en el lugar con los usuarios nuevos; quien
+    llama decide si guardarlo."""
     por_semana, ancla = base.agregar(eventos, ahora)
 
     datos, agentes = {}, {}
     for clave, semanas in por_semana.items():
         modulo = AGENTES[clave]
         usuarios = base.usuarios_de(semanas)
+        asignados[clave] = colores.asignar(asignados.get(clave, {}), _por_uso(semanas))
         datos[clave] = {
             "nombre": modulo.NOMBRE,
             "descripcion": modulo.DESCRIPCION,
@@ -108,7 +92,8 @@ def construir(eventos: dict, estado: dict, ahora: datetime) -> tuple[dict, dict]
             "detalle": estado[clave]["detalle"],
             "usuarios": len(usuarios),
             "consultas": _total(semanas),
-            "colores": colores(semanas),
+            # solo los que aparecen: los reservados no le sirven al front
+            "colores": {u: asignados[clave][u] for u in usuarios},
         }
 
     meta = {
@@ -157,7 +142,7 @@ def demo() -> tuple[dict, dict]:
         eventos[clave] = evs
 
     estado = {c: {"ok": True, "detalle": "datos fabricados"} for c in gente}
-    datos, meta = construir(eventos, estado, ahora)
+    datos, meta = construir(eventos, estado, ahora, asignados={})   # no se guardan
     meta["demo"] = True
     return datos, meta
 
@@ -178,8 +163,12 @@ def main() -> None:
             raise SystemExit(2)
 
     eventos, estado = recolectar(claves)
-    datos, meta = construir(eventos, estado, base.ahora_lima())
+    # Se carga el archivo entero aunque se pida --solo: solo cambian los agentes
+    # leídos, los demás se guardan como estaban.
+    asignados = colores.cargar()
+    datos, meta = construir(eventos, estado, base.ahora_lima(), asignados)
     escribir(datos, meta)
+    colores.guardar(asignados)
 
     print(f"OK -> {OUT_PATH}")
     print(f"   semanas: {len(next(iter(datos.values()))['semanas']) if datos else 0}"

@@ -36,14 +36,25 @@ Abajo, los tres gráficos del tablero de LeIA:
 
 El color de una persona es el mismo en todas las semanas y en los dos gráficos
 que la muestran —uso por usuario y líneas—, así se la sigue al cambiar de
-semana aunque cambie de puesto. Se asigna en `build_data.py` para toda la
-historia del agente, nunca por el ranking de la semana.
+semana aunque cambie de puesto. Lo asigna `colores.py`, nunca el ranking de la
+semana, con dos reglas:
 
-Son ocho tonos que se distinguen entre sí también con daltonismo, y no se
-repiten: con más de ocho personas, los ocho van a quienes más consultaron en
-toda la historia del agente y el resto va en gris. Repetir un color haría que dos
-personas se confundan justo en lo que el color tiene que resolver; el nombre en
-el eje sigue diciendo quién es cada una.
+- **Distinto, con salto.** Las primeras ocho personas reciben la paleta
+  categórica validada (se distingue también con daltonismo). Desde la novena,
+  cada persona nueva recibe el color **más lejano a todos los que ya están en
+  uso**, medido en OKLab. No es al azar a propósito: con 22 colores al azar, el
+  par más parecido queda típicamente a ΔE 2.5, indistinguible; así, hasta 24
+  personas ningún par baja de ΔE 9.4, lo mismo que separa al par más cercano de
+  los ocho validados.
+- **Fijo.** Un color dado no se recalcula: queda en `colores.json` y se respeta
+  en cada regeneración. Si se recalculara, alguien que entra o sale —en el
+  Agente CS los eventos vencen a los 90 días— movería el color de todos los
+  demás. El de quien deja de aparecer queda reservado: si vuelve, vuelve con el
+  suyo.
+
+La primera vez, los colores se reparten de mayor a menor uso, así los ocho
+validados van a quienes más se buscan en el gráfico. Con muchas personas algún
+par se va a parecer; el nombre en el eje dice siempre quién es cada una.
 
 ### La unidad es la consulta
 
@@ -117,6 +128,7 @@ Todo por variables de entorno; ninguna es obligatoria.
 | `ANALYST_EXCLUIR_USUARIOS` | `dacuna,dbaldeon`                             | ver abajo |
 | `HOST` / `PORT`            | `0.0.0.0` / `8080`                            | dónde escucha `serve.py` |
 | `PUERTO_TABLERO`           | `8095`                                        | puerto publicado por compose |
+| `COLORES_PATH`             | `./colores.json`                              | dónde se guarda el color de cada persona; en Docker, `/srv/estado/colores.json`, en el volumen `tablero-estado` |
 | `UID_HOST` / `GID_HOST`    | `1000`                                        | con qué usuario corre el contenedor, para poder leer `~/.aws` |
 
 **El Agente CS excluye `dacuna` y `dbaldeon`**, las mismas cuentas internas que
@@ -144,7 +156,8 @@ Cada fuente se conecta con lo mínimo para leer:
 - **Agente CS** solo hace llamadas `list_*` a AgentCore y a Cognito. Las
   credenciales son las del host, montadas en `/aws` en solo lectura.
 
-Lo único que este proceso escribe es su propio `data.js`.
+Lo único que este proceso escribe es su propio `data.js` y `colores.json`, el
+color que ya se le dio a cada persona.
 
 ---
 
@@ -181,6 +194,8 @@ Cuatro decisiones que vale explicitar:
 index.html        el tablero (Chart.js por CDN). Lee window.DASHBOARD_DATA.
 data.js           lo genera build_data.py. El versionado está vacío a propósito.
 build_data.py     orquesta: lee cada fuente, agrega y escribe data.js.
+colores.py        el color de cada persona: distinto de los demás y fijo.
+colores.json      lo genera build_data.py; no se versiona. Borrarlo reasigna.
 serve.py          sirve la carpeta + /regenerar y /salud.
 fuentes/
   base.py         semanas, agregación y el formato del evento. No sabe de fuentes.
