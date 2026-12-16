@@ -32,16 +32,43 @@ from fuentes import AGENTES, base
 
 OUT_PATH = Path(__file__).resolve().parent / "data.js"
 
-# Colores por usuario, asignados por orden de aparición en toda la historia del
-# agente (no por el ranking de la semana): así una persona conserva su color al
-# cambiar de semana. Con más usuarios que colores hay repetición; la leyenda
-# sigue siendo lo que identifica.
-PALETA = ["#00594C", "#00CC75", "#2a78d6", "#E76F51", "#1E2761",
-          "#F4A261", "#4a3aa7", "#8FC9B0", "#2C3E50", "#008300"]
+# Colores por persona. Son los que permiten seguir a alguien de una semana a otra
+# en las barras de uso y en las líneas, así que salen de la persona y nunca del
+# puesto que ocupa esa semana.
+#
+# Ocho tonos categóricos validados: se distinguen entre sí también con
+# daltonismo, y el orden es parte de eso. No se repiten: con más de ocho personas,
+# dos con el mismo color se confundirían justo en lo que el color tiene que
+# resolver. Los ocho van a quienes más consultaron en toda la historia del agente
+# —los que más se buscan en el gráfico— y el resto va en gris; el nombre en el eje
+# sigue diciendo quién es.
+PALETA = ["#257de0", "#f47230", "#00b894", "#f2a600",
+          "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+SIN_COLOR = "#9ca3af"
 
 
 def _total(semanas: dict) -> int:
     return sum(sum(sum(v) for v in s["usuarios"].values()) for s in semanas.values())
+
+
+def colores(semanas: dict) -> dict[str, str]:
+    """Usuario -> color, el mismo en todas las semanas del agente."""
+    totales: dict[str, int] = {}
+    for s in semanas.values():
+        for u, dias in s["usuarios"].items():
+            totales[u] = totales.get(u, 0) + sum(dias)
+
+    usuarios = base.usuarios_de(semanas)            # orden de primera aparición
+    # sorted es estable: a igual total, gana el que apareció primero
+    con_color = set(sorted(usuarios, key=lambda u: -totales[u])[:len(PALETA)])
+
+    # Entre los que llevan color, el tono sigue el orden de aparición y no el del
+    # total: si dos se cruzan en el acumulado, no intercambian colores al
+    # regenerar. Un color solo cambia si alguien entra o sale de los ocho.
+    resultado, siguiente = {}, iter(PALETA)
+    for u in usuarios:
+        resultado[u] = next(siguiente) if u in con_color else SIN_COLOR
+    return resultado
 
 
 def recolectar(claves: list[str]) -> tuple[dict, dict]:
@@ -81,7 +108,7 @@ def construir(eventos: dict, estado: dict, ahora: datetime) -> tuple[dict, dict]
             "detalle": estado[clave]["detalle"],
             "usuarios": len(usuarios),
             "consultas": _total(semanas),
-            "colores": {u: PALETA[i % len(PALETA)] for i, u in enumerate(usuarios)},
+            "colores": colores(semanas),
         }
 
     meta = {

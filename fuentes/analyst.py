@@ -9,8 +9,8 @@ No hay base que consultar: se llega por API, y son tres llamadas encadenadas —
 eventos son independientes entre sí, así que van en paralelo; en secuencia esto
 tarda ~10 s y en paralelo ~1-2 s.
 
-**Los nombres.** El `actorId` es el `sub` de Cognito: un UUID. Un pie con seis
-UUIDs no dice nada, así que se resuelven contra el user pool, que tiene el
+**Los nombres.** El `actorId` es el `sub` de Cognito: un UUID. Un gráfico con
+seis UUIDs no dice nada, así que se resuelven contra el user pool, que tiene el
 correo de cada uno. Si el pool no se puede leer (permisos, otra cuenta), el
 tablero no se cae: muestra el UUID corto y sigue. `actors_map.json`, si existe,
 pisa cualquier nombre: es la salida manual para los actores que no están en el

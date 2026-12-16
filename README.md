@@ -24,12 +24,26 @@ Arriba, cuatro KPIs de la semana elegida: **total**, **usuarios activos**,
 
 Abajo, los tres gráficos del tablero de LeIA:
 
-- **Pie — % de uso por usuario.** Top 5 de la semana; el resto se junta en
-  «Otros». Responde *quién* está usando el agente.
+- **Barras horizontales — % de uso por usuario.** Todas las personas que
+  usaron el agente en la semana, de mayor a menor. Responde *quién* está
+  usando el agente.
 - **Barras — por semana.** Todas las semanas desde la primera, con la elegida
   resaltada. Clic en una barra la selecciona. Responde *cómo viene la adopción*.
 - **Líneas — por usuario y día de la semana.** Una línea por persona, de lunes a
   domingo. Responde *cómo se reparte la semana* y quién sostiene el uso.
+
+### Cada persona tiene su color
+
+El color de una persona es el mismo en todas las semanas y en los dos gráficos
+que la muestran —uso por usuario y líneas—, así se la sigue al cambiar de
+semana aunque cambie de puesto. Se asigna en `build_data.py` para toda la
+historia del agente, nunca por el ranking de la semana.
+
+Son ocho tonos que se distinguen entre sí también con daltonismo, y no se
+repiten: con más de ocho personas, los ocho van a quienes más consultaron en
+toda la historia del agente y el resto va en gris. Repetir un color haría que dos
+personas se confundan justo en lo que el color tiene que resolver; el nombre en
+el eje sigue diciendo quién es cada una.
 
 ### La unidad es la consulta
 
@@ -152,7 +166,7 @@ Cuatro decisiones que vale explicitar:
 - **La hora es siempre la de Lima.** Sin convertir, todo lo de después de las
   19:00 cae en el día siguiente y los días pico salen corridos.
 - **Los nombres del Agente CS se resuelven contra Cognito**, porque el `actorId` es
-  un UUID y un pie con seis UUIDs no dice nada. Si el pool no se puede leer, el
+  un UUID y un gráfico con seis UUIDs no dice nada. Si el pool no se puede leer, el
   tablero muestra el UUID corto y sigue: que no se resuelva un nombre no es
   motivo para no mostrar el uso.
 - **`actors_map.json` pisa cualquier nombre.** Es la salida manual para los

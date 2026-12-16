@@ -353,7 +353,8 @@
       position: relative
     }
 
-    .chartbox.pie {
+    /* La altura la fija render() según cuántas personas hubo en la semana */
+    .chartbox.uso {
       height: 300px
     }
 
@@ -442,14 +443,14 @@
     </section>
 
     <section class="grid">
-      <!-- Izquierda: PIE -->
+      <!-- Izquierda: BARRAS POR USUARIO -->
       <div class="card">
         <div class="head"><span class="bar"></span>
           <h2>% de uso por usuario</h2>
         </div>
-        <p class="sub">Top 5 usuarios de la semana · el resto agrupado en «Otros»</p>
-        <div class="chartbox pie"><canvas id="pieChart"></canvas>
-          <div class="vacio" id="vacioPie"></div>
+        <p class="sub">Cada persona conserva su color en todas las semanas</p>
+        <div class="chartbox uso" id="usoBox"><canvas id="usoChart"></canvas>
+          <div class="vacio" id="vacioUso"></div>
         </div>
       </div>
 
@@ -501,13 +502,14 @@
     let DATA = window.DASHBOARD_DATA || {};
     let META = window.DASHBOARD_META || {};
 
-    /* Paleta del PIE (top 5 por posición) — colores categóricos validados
-       (colorblind-safe, ≥3:1 sobre blanco, orden que maximiza separación en el
-       círculo). "Otros" usa gris neutro. */
-    const PIE_COLORS = ["#008300", "#2a78d6", "#e34948", "#eb6834", "#4a3aa7"];
-    const PIE_OTROS = "#6b7280";
-    /* Reserva por si un usuario no viniera en META.colores (data.js viejo). */
-    const PALETTE = ["#00594C", "#00CC75", "#2a78d6", "#E76F51", "#1E2761", "#F4A261", "#4a3aa7", "#8FC9B0", "#2C3E50", "#008300"];
+    /* Gris para quien no trae color en META.colores: los que quedan fuera de los
+       ocho tonos (ver PALETA en build_data.py), o un data.js viejo. */
+    const SIN_COLOR = "#9ca3af";
+
+    /* Alto de cada fila del gráfico de uso: con muchas personas el gráfico crece
+       hacia abajo en vez de afinar las barras hasta que no se lean. */
+    const ALTO_FILA = 34;
+    const ALTO_MIN = 220;
 
     const agenteSel = document.getElementById("agenteSel");
     const sel = document.getElementById("weekSel");
@@ -516,6 +518,7 @@
     const barPrev = document.getElementById("barPrev");
     const barNext = document.getElementById("barNext");
     const barRango = document.getElementById("barRango");
+    const usoBox = document.getElementById("usoBox");
 
     /* ---- Estado: qué se está mirando ---- */
     let agente = "";
@@ -535,13 +538,12 @@
     const totalSemana = (a, s) => Object.keys(serie(a, s)).reduce((acc, u) => acc + totalUsuarioSemana(a, s, u), 0);
     const totalPorDia = (a, s) => diasDe(a, s).map((_, i) =>
       Object.keys(serie(a, s)).reduce((acc, u) => acc + serie(a, s)[u][i], 0));
-    /* Color estable por persona: viene de META (orden de aparición en toda la
-       historia del agente), no del ranking de la semana. */
+    /* Color estable por persona: viene de META (se asigna una vez para toda la
+       historia del agente), no del ranking de la semana. Es el mismo en las
+       barras de uso y en las líneas. */
     function colorDe(u) {
       const c = ((META.agentes || {})[agente] || {}).colores || {};
-      if (c[u]) return c[u];
-      const todos = Object.keys(c);
-      return PALETTE[(todos.length + u.length) % PALETTE.length];
+      return c[u] || SIN_COLOR;
     }
 
     /* Fuente base para tooltips/leyendas */
@@ -577,8 +579,8 @@
 
     /* La semana por defecto es la última CON movimiento, no la última del
        calendario: las semanas vacías del final existen para que el eje de barras
-       llegue hasta hoy, pero abrir el tablero en una de ellas muestra un pie vacío
-       y parece que el agente no se usa. Si no hubo nada nunca, la última. */
+       llegue hasta hoy, pero abrir el tablero en una de ellas muestra el uso por
+       usuario vacío y parece que el agente no se usa. Si no hubo nada nunca, la última. */
     function ultimaConDatos(semanas) {
       for (let i = semanas.length - 1; i >= 0; i--) {
         const s = semanas[i];
@@ -607,33 +609,44 @@
       }
     });
 
-    /* ==================== 2) PIE: % de uso por usuario ==================== */
-    const pieChart = new Chart(document.getElementById("pieChart"), {
-      type: "doughnut",
-      plugins: [ChartDataLabels],   // solo el pie usa las etiquetas
-      data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderColor: "#fff", borderWidth: 2 }] },
+    /* ============ 2) BARRAS HORIZONTALES: % de uso por usuario ============ */
+    /* Una barra por persona, de mayor a menor. Reemplaza al pie, que pintaba por
+       puesto (el 1.º siempre verde, el 2.º siempre azul…) y al cambiar de semana
+       la misma persona cambiaba de color. Acá el color es el de la persona —el
+       mismo que en las líneas— y el nombre va en el eje, así que no hace falta
+       juntar a nadie en «Otros» para que la leyenda entre. */
+    const usoChart = new Chart(document.getElementById("usoChart"), {
+      type: "bar",
+      plugins: [ChartDataLabels],   // solo este gráfico lleva rótulos
+      data: {
+        labels: [], datasets: [{
+          label: "% de uso", data: [], consultas: [], backgroundColor: [],
+          borderRadius: 4, borderSkipped: "start", maxBarThickness: 24
+        }]
+      },
       options: {
-        responsive: true, maintainAspectRatio: false, cutout: "58%",
+        indexAxis: "y",
+        responsive: true, maintainAspectRatio: false,
+        layout: { padding: { right: 48 } },   // lugar para el % al final de la barra
         plugins: {
-          legend: { position: "bottom", labels: { boxWidth: 12, boxHeight: 12, padding: 12, font: { size: 11.5 } } },
+          legend: { display: false },
           tooltip: {
             callbacks: {
-              label: (c) => {
-                const tot = c.dataset.data.reduce((a, b) => a + b, 0);
-                const pct = tot ? (c.raw / tot * 100).toFixed(1) : 0;
-                return ` ${c.label}: ${c.raw} (${pct}%)`;
+              label: c => {
+                const n = c.dataset.consultas[c.dataIndex];
+                return ` ${n} ${n === 1 ? "consulta" : "consultas"} (${c.raw.toFixed(1)}%)`;
               }
             }
           },
           datalabels: {
-            color: "#fff", font: { family: "'Poppins', sans-serif", weight: "700", size: 12 },
-            formatter: (val, ctx) => {
-              const tot = ctx.dataset.data.reduce((a, b) => a + b, 0);
-              if (!tot) return "";
-              const pct = val / tot * 100;
-              return pct < 5 ? "" : pct.toFixed(1) + "%";   // oculta rótulos de porciones muy chicas
-            }
+            anchor: "end", align: "end", offset: 4, clamp: true,
+            color: "#2C3E50", font: { family: "'Poppins', sans-serif", weight: "600", size: 11.5 },
+            formatter: v => v.toFixed(1) + "%"
           }
+        },
+        scales: {
+          x: { display: false, beginAtZero: true },
+          y: { grid: { display: false }, border: { display: false }, ticks: { color: "#2C3E50", font: { size: 11.5 } } }
         }
       }
     });
@@ -679,9 +692,10 @@
       if (!semana) {                              // agente sin ninguna semana
         [["kpiTotal", "–"], ["kpiUsers", "–"], ["kpiAvg", "–"], ["kpiPeak", "–"]]
           .forEach(([id, v]) => document.getElementById(id).textContent = v);
-        [pieChart, lineChart, barChart].forEach(c => { c.data.labels = []; c.data.datasets.forEach(d => d.data = []); c.update(); });
+        [usoChart, lineChart, barChart].forEach(c => { c.data.labels = []; c.data.datasets.forEach(d => d.data = []); c.update(); });
+        usoBox.style.height = ALTO_MIN + "px";
         barNav.classList.add("oculto");
-        ["vacioPie", "vacioBar", "vacioLine"].forEach(id => vacio(id, true, "Sin datos para este agente"));
+        ["vacioUso", "vacioBar", "vacioLine"].forEach(id => vacio(id, true, "Sin datos para este agente"));
         return;
       }
 
@@ -697,24 +711,16 @@
       document.getElementById("kpiAvg").textContent = (total / dias.length).toFixed(1);
       document.getElementById("kpiPeak").textContent = pico;
 
-      /* Pie: top 5 usuarios + "Otros" con el resto */
+      /* Uso por usuario: todos los de la semana, de mayor a menor */
       const ranking = usuarios
         .map(u => ({ u, total: totalUsuarioSemana(agente, semana, u) }))
         .sort((a, b) => b.total - a.total);
-      const top = ranking.slice(0, 5);
-      const resto = ranking.slice(5);
-      const pieLabels = top.map(r => r.u);
-      const pieData = top.map(r => r.total);
-      const pieColors = top.map((_, i) => PIE_COLORS[i]);
-      if (resto.length) {
-        pieLabels.push("Otros");
-        pieData.push(resto.reduce((a, r) => a + r.total, 0));
-        pieColors.push(PIE_OTROS);
-      }
-      pieChart.data.labels = pieLabels;
-      pieChart.data.datasets[0].data = pieData;
-      pieChart.data.datasets[0].backgroundColor = pieColors;
-      pieChart.update();
+      usoBox.style.height = Math.max(ALTO_MIN, ranking.length * ALTO_FILA) + "px";
+      usoChart.data.labels = ranking.map(r => r.u);
+      usoChart.data.datasets[0].data = ranking.map(r => total ? r.total / total * 100 : 0);
+      usoChart.data.datasets[0].consultas = ranking.map(r => r.total);
+      usoChart.data.datasets[0].backgroundColor = ranking.map(r => colorDe(r.u));
+      usoChart.update();
 
       /* Líneas: una por usuario, a lo largo de los días */
       lineChart.data.labels = dias;
@@ -739,7 +745,7 @@
       const sinDatos = info.ok === false;
       const texto = sinDatos ? "Sin datos: la fuente del agente no respondió"
         : "Sin consultas registradas";
-      vacio("vacioPie", total === 0, texto);
+      vacio("vacioUso", total === 0, texto);
       vacio("vacioLine", total === 0, texto);
       vacio("vacioBar", totalAgente === 0, texto);
     }
@@ -837,10 +843,20 @@
     agenteSel.addEventListener("change", e => { agente = e.target.value; llenarSemanas(); render(); });
     sel.addEventListener("change", render);
 
+    /* Las etiquetas de los ejes se miden en el canvas y Chart.js guarda esa medida
+       por texto: si el primer render corre antes de que cargue Poppins, queda el
+       ancho de la fuente de reserva —más angosta— y los nombres largos salen
+       cortados en el gráfico de uso. Se espera a la fuente, como mucho 2 s: sin
+       red a Google Fonts se pinta igual, con la de reserva. */
+    const fuenteLista = Promise.race([
+      Promise.all(["400 12px Poppins", "600 12px Poppins"].map(f => document.fonts.load(f))),
+      new Promise(r => setTimeout(r, 2000))
+    ]).catch(() => { });
+
     llenarAgentes();
     llenarSemanas();
     showUpdatedAt();
-    render();
+    fuenteLista.then(render);
   </script>
 </body>
 
