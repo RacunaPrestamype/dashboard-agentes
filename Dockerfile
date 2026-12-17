@@ -15,7 +15,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY index.html data.js build_data.py colores.py serve.py ./
+COPY index.html data.js build_data.py colores.py costos.py serve.py ./
 COPY fuentes/ ./fuentes/
 # Opcional: el mapeo a mano actorId -> nombre del Agente CS. El corchete
 # hace que el COPY no falle si el archivo no existe.
