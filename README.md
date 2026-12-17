@@ -11,7 +11,7 @@ Un solo tablero para los tres agentes:
 Es el tablero de LeIA —mismo formato, mismos tres gráficos— con un selector de
 agente arriba. Cada agente guarda su uso en otro lado y con otros nombres; acá
 se normalizan a lo mismo y se grafican igual, así comparar uno con otro es
-cambiar un `<select>` y no leer tres pantallas distintas.
+cambiar un `<select>` y no leer tres pantallas distintas. Abre en el Agente CS.
 
 No levanta ningún agente ni escribe en ninguna fuente: solo lee.
 
@@ -23,7 +23,9 @@ Arriba, ocho KPIs de la semana elegida, en dos filas: **consultas**,
 **usuarios activos**, **promedio por día**, **costo de la semana**, **tiempo de
 respuesta promedio**, **costo por llamada**, **llamadas al LLM** y **tokens de
 la semana**. Los cinco de costo son del uso del LLM: hoy solo los tiene el
-Agente CS, y en los otros agentes quedan en «–» y lo dicen.
+Agente CS, y en los otros agentes quedan en «–». Los KPIs no llevan notas a
+la vista: lo que hay que aclarar de uno (que el costo es un estimado, qué mide
+el tiempo de respuesta) va en su tooltip.
 
 Abajo, a la izquierda:
 

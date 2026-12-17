@@ -222,9 +222,7 @@
       min-height: 86px;
       display: flex;
       flex-direction: column;
-      /* arriba y no centrado: las que llevan nota son más altas, y centradas
-         dejaban los números de una misma fila a distintas alturas */
-      justify-content: flex-start;
+      justify-content: center;
     }
 
     .kpi .num {
@@ -269,15 +267,6 @@
 
     .kpi.b8 {
       border-left-color: var(--green3)
-    }
-
-    /* Aclaración chica bajo la etiqueta de un KPI, cuando el número necesita
-       decir qué mide y qué no */
-    .kpi .nota {
-      font-size: 10.5px;
-      font-style: italic;
-      color: var(--gray);
-      margin-top: 2px
     }
 
     .grid {
@@ -514,8 +503,7 @@
       <div class="kpi"> <span class="num" id="kpiTotal">–</span><span class="lab">Consultas en la semana</span></div>
       <div class="kpi b2"> <span class="num" id="kpiUsers">–</span><span class="lab">Usuarios activos</span></div>
       <div class="kpi b3"> <span class="num" id="kpiAvg">–</span><span class="lab">Promedio por día</span></div>
-      <div class="kpi b4"> <span class="num" id="kpiCosto">–</span><span class="lab">Costo de la semana</span>
-        <span class="nota" id="kpiCostoNota">estimado · no es la factura de AWS</span></div>
+      <div class="kpi b4" id="kpiCostoCaja"> <span class="num" id="kpiCosto">–</span><span class="lab">Costo de la semana</span></div>
       <div class="kpi b5" id="kpiTiempoCaja"> <span class="num" id="kpiTiempo">–</span><span class="lab">Tiempo de respuesta promedio</span></div>
       <div class="kpi b6"> <span class="num" id="kpiCostoLlamada">–</span><span class="lab">Costo por llamada</span></div>
       <div class="kpi b7"> <span class="num" id="kpiLlamadas">–</span><span class="lab">Llamadas al LLM</span></div>
@@ -655,6 +643,10 @@
     Chart.defaults.color = "#666";
 
     /* ---- Selectores ---- */
+
+    /* El tablero abre en el Agente CS. Si no viniera en data.js, el primero. */
+    const AGENTE_POR_DEFECTO = "analyst";
+
     function llenarAgentes() {
       const previo = agenteSel.value;
       agenteSel.innerHTML = "";
@@ -664,6 +656,7 @@
         agenteSel.appendChild(o);
       });
       if (agentes().includes(previo)) agenteSel.value = previo;
+      else if (agentes().includes(AGENTE_POR_DEFECTO)) agenteSel.value = AGENTE_POR_DEFECTO;
       else if (agentes().length) agenteSel.value = agentes()[0];
       agente = agenteSel.value;
     }
@@ -967,8 +960,9 @@
       document.getElementById("kpiLlamadas").textContent = s ? num.format(llamadas) : "–";
       document.getElementById("kpiCostoLlamada").textContent = llamadas ? usd(total / llamadas) : "–";
       document.getElementById("kpiTokens").textContent = s ? tokens(tok) : "–";
-      document.getElementById("kpiCostoNota").textContent = bloque
-        ? "estimado · no es la factura de AWS" : "este agente no registra su uso del LLM";
+      document.getElementById("kpiCostoCaja").title = bloque
+        ? "Estimado: tokens medidos × precio de lista. No es la factura de AWS. Incluye cuentas internas."
+        : "Este agente no registra su uso del LLM.";
 
       /* Tiempo de respuesta: por consulta, la suma de la latencia de sus llamadas
          al LLM, que en un turno van una tras otra. Es un piso: no incluye lo que
