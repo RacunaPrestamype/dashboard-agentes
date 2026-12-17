@@ -3,6 +3,9 @@ __pycache__/
 .env
 # data.js se regenera en cada arranque y en cada /regenerar. El versionado es el
 # fallback vacío; si lo pisás en local, no lo commitees con datos dentro.
+# colores.json guarda el color que ya se le dio a cada persona: es estado de
+# cada instalación, no código.
+colores.json
 *.db
 *.db-wal
 *.db-shm

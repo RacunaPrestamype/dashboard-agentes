@@ -253,6 +253,22 @@
       border-left-color: var(--navy)
     }
 
+    .kpi.b5 {
+      border-left-color: var(--amber)
+    }
+
+    .kpi.b6 {
+      border-left-color: var(--coral)
+    }
+
+    .kpi.b7 {
+      border-left-color: var(--slateDark)
+    }
+
+    .kpi.b8 {
+      border-left-color: var(--green3)
+    }
+
     .grid {
       display: grid;
       grid-template-columns: 340px 1fr;
@@ -260,6 +276,7 @@
       align-items: start
     }
 
+    .col-left,
     .col-right {
       display: grid;
       grid-template-columns: 1fr;
@@ -302,12 +319,14 @@
       margin: 2px 0 14px 14px
     }
 
-    /* Navegación de la ventana de semanas (gráfico de barras) */
-    .card .head .nav {
-      margin-left: auto;
+    /* Navegación de la ventana de semanas: va al pie de «Consultas por semana»,
+       que en la columna angosta no tiene lugar en el encabezado */
+    .card .nav {
       display: flex;
       align-items: center;
-      gap: 8px
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 10px
     }
 
     .nav .rango {
@@ -345,7 +364,9 @@
       cursor: default
     }
 
-    .nav.oculto {
+    /* Más peso que `.card .nav`: con solo `.nav.oculto` perdía contra el
+       display:flex de arriba y la navegación nunca se ocultaba. */
+    .card .nav.oculto {
       display: none
     }
 
@@ -353,12 +374,15 @@
       position: relative
     }
 
-    .chartbox.pie {
+    /* La altura la fija render() según cuántas personas hubo en la semana */
+    .chartbox.uso {
       height: 300px
     }
 
-    .chartbox.bar {
-      height: 280px
+    /* Consultas por semana: la altura la fija render() según cuántas semanas
+       entran en la ventana */
+    .chartbox.semanas {
+      height: 300px
     }
 
     .chartbox.line {
@@ -380,6 +404,45 @@
 
     .vacio.on {
       display: flex
+    }
+
+    .chartbox.costo-dia {
+      height: 280px
+    }
+
+    /* Selector Día / Semana del gráfico de costo */
+    .card .head .vista {
+      margin-left: auto;
+      display: inline-flex;
+      border: 1.5px solid var(--green3);
+      border-radius: 6px;
+      overflow: hidden
+    }
+
+    .vista button {
+      font-family: 'Poppins', sans-serif;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--teal);
+      background: var(--white);
+      border: none;
+      padding: 5px 13px;
+      cursor: pointer;
+      transition: background .15s, color .15s
+    }
+
+    .vista button+button {
+      border-left: 1.5px solid var(--green3)
+    }
+
+    .vista button:hover:not(.activo) {
+      background: var(--greenPale2)
+    }
+
+    .vista button.activo {
+      background: var(--teal);
+      color: var(--white);
+      cursor: default
     }
 
     footer {
@@ -434,41 +497,64 @@
 
     <div class="aviso" id="aviso"></div>
 
+    <!-- Uso y costo de la semana elegida, en dos filas de 4. El costo es solo de
+         los agentes que exponen su uso del LLM (hoy, el Agente CS). -->
     <section class="kpis">
       <div class="kpi"> <span class="num" id="kpiTotal">–</span><span class="lab">Consultas en la semana</span></div>
       <div class="kpi b2"> <span class="num" id="kpiUsers">–</span><span class="lab">Usuarios activos</span></div>
       <div class="kpi b3"> <span class="num" id="kpiAvg">–</span><span class="lab">Promedio por día</span></div>
-      <div class="kpi b4"> <span class="num" id="kpiPeak">–</span><span class="lab">Día pico</span></div>
+      <div class="kpi b4" id="kpiCostoCaja"> <span class="num" id="kpiCosto">–</span><span class="lab">Costo de la semana</span></div>
+      <div class="kpi b5" id="kpiTiempoCaja"> <span class="num" id="kpiTiempo">–</span><span class="lab">Tiempo de respuesta promedio</span></div>
+      <div class="kpi b6"> <span class="num" id="kpiCostoLlamada">–</span><span class="lab">Costo por llamada</span></div>
+      <div class="kpi b7"> <span class="num" id="kpiLlamadas">–</span><span class="lab">Llamadas al LLM</span></div>
+      <div class="kpi b8"> <span class="num" id="kpiTokens">–</span><span class="lab">Tokens de la semana</span></div>
     </section>
 
     <section class="grid">
-      <!-- Izquierda: PIE -->
-      <div class="card">
-        <div class="head"><span class="bar"></span>
-          <h2>% de uso por usuario</h2>
+      <!-- Izquierda: USO POR USUARIO + CONSULTAS POR SEMANA, las dos en barras
+           horizontales -->
+      <div class="col-left">
+        <div class="card">
+          <div class="head"><span class="bar"></span>
+            <h2>% de uso por usuario</h2>
+          </div>
+          <p class="sub">Top 7 de la semana · el resto en «Otros» · cada persona conserva su color</p>
+          <div class="chartbox uso" id="usoBox"><canvas id="usoChart"></canvas>
+            <div class="vacio" id="vacioUso"></div>
+          </div>
         </div>
-        <p class="sub">Top 5 usuarios de la semana · el resto agrupado en «Otros»</p>
-        <div class="chartbox pie"><canvas id="pieChart"></canvas>
-          <div class="vacio" id="vacioPie"></div>
-        </div>
-      </div>
 
-      <!-- Derecha: BARRAS + LÍNEAS -->
-      <div class="col-right">
         <div class="card">
           <div class="head"><span class="bar"></span>
             <h2>Consultas por semana</h2>
-            <div class="nav" id="barNav">
-              <button id="barPrev" type="button" title="Semanas anteriores"
-                aria-label="Semanas anteriores">&lsaquo;</button>
-              <span class="rango" id="barRango"></span>
-              <button id="barNext" type="button" title="Semanas siguientes"
-                aria-label="Semanas siguientes">&rsaquo;</button>
+          </div>
+          <p class="sub">La más reciente arriba · clic en una barra para elegirla</p>
+          <div class="chartbox semanas" id="semanasBox"><canvas id="barChart"></canvas>
+            <div class="vacio" id="vacioBar"></div>
+          </div>
+          <div class="nav" id="barNav">
+            <button id="barPrev" type="button" title="Semanas anteriores"
+              aria-label="Semanas anteriores">&lsaquo;</button>
+            <span class="rango" id="barRango"></span>
+            <button id="barNext" type="button" title="Semanas siguientes"
+              aria-label="Semanas siguientes">&rsaquo;</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Derecha: COSTO + LÍNEAS -->
+      <div class="col-right">
+        <div class="card">
+          <div class="head"><span class="bar"></span>
+            <h2>Costo del agente</h2>
+            <div class="vista" id="costoVista" role="group" aria-label="Ver el costo por">
+              <button type="button" data-vista="dia" class="activo" aria-pressed="true">Día</button>
+              <button type="button" data-vista="semana" aria-pressed="false">Semana</button>
             </div>
           </div>
-          <p class="sub">Volumen total de todas las semanas</p>
-          <div class="chartbox bar"><canvas id="barChart"></canvas>
-            <div class="vacio" id="vacioBar"></div>
+          <p class="sub" id="costoSub">Estimado: tokens × precio de lista · incluye cuentas internas</p>
+          <div class="chartbox costo-dia"><canvas id="costoDiaChart"></canvas>
+            <div class="vacio" id="vacioCostoDia"></div>
           </div>
         </div>
 
@@ -501,13 +587,19 @@
     let DATA = window.DASHBOARD_DATA || {};
     let META = window.DASHBOARD_META || {};
 
-    /* Paleta del PIE (top 5 por posición) — colores categóricos validados
-       (colorblind-safe, ≥3:1 sobre blanco, orden que maximiza separación en el
-       círculo). "Otros" usa gris neutro. */
-    const PIE_COLORS = ["#008300", "#2a78d6", "#e34948", "#eb6834", "#4a3aa7"];
-    const PIE_OTROS = "#6b7280";
-    /* Reserva por si un usuario no viniera en META.colores (data.js viejo). */
-    const PALETTE = ["#00594C", "#00CC75", "#2a78d6", "#E76F51", "#1E2761", "#F4A261", "#4a3aa7", "#8FC9B0", "#2C3E50", "#008300"];
+    /* Gris para «Otros» en el gráfico de uso, y para quien no trae color en
+       META.colores, que no debería pasar: cada persona tiene el suyo
+       (colores.py). Eso queda por un data.js viejo. */
+    const SIN_COLOR = "#9ca3af";
+
+    /* Alto de cada fila del gráfico de uso: con muchas personas el gráfico crece
+       hacia abajo en vez de afinar las barras hasta que no se lean. */
+    const ALTO_FILA = 34;
+    const ALTO_MIN = 220;
+
+    /* Barras del gráfico de uso: las 7 personas que más consultaron y la 8.ª es
+       «Otros», con el resto junto. */
+    const MAX_BARRAS = 8;
 
     const agenteSel = document.getElementById("agenteSel");
     const sel = document.getElementById("weekSel");
@@ -516,13 +608,16 @@
     const barPrev = document.getElementById("barPrev");
     const barNext = document.getElementById("barNext");
     const barRango = document.getElementById("barRango");
+    const usoBox = document.getElementById("usoBox");
+    const semanasBox = document.getElementById("semanasBox");
 
     /* ---- Estado: qué se está mirando ---- */
     let agente = "";
 
-    /* El gráfico de barras dibuja TODAS las semanas, pero el eje X solo muestra una
-       ventana de 10: con un año de historia las barras quedaban tan finas que no se
-       leía ni la etiqueta. `barDesde` es el índice de la primera semana visible. */
+    /* El gráfico de consultas por semana carga TODAS las semanas, pero el eje
+       solo muestra una ventana de 10: con un año de historia las barras quedaban
+       tan finas que no se leía ni la etiqueta. `barDesde` es el índice de la
+       primera semana visible. El costo por semana muestra la misma ventana. */
     const SEMANAS_VISIBLES = 10;
     let barDesde = 0;
 
@@ -535,13 +630,12 @@
     const totalSemana = (a, s) => Object.keys(serie(a, s)).reduce((acc, u) => acc + totalUsuarioSemana(a, s, u), 0);
     const totalPorDia = (a, s) => diasDe(a, s).map((_, i) =>
       Object.keys(serie(a, s)).reduce((acc, u) => acc + serie(a, s)[u][i], 0));
-    /* Color estable por persona: viene de META (orden de aparición en toda la
-       historia del agente), no del ranking de la semana. */
+    /* Color estable por persona: viene de META (se asigna una vez para toda la
+       historia del agente), no del ranking de la semana. Es el mismo en las
+       barras de uso y en las líneas. */
     function colorDe(u) {
       const c = ((META.agentes || {})[agente] || {}).colores || {};
-      if (c[u]) return c[u];
-      const todos = Object.keys(c);
-      return PALETTE[(todos.length + u.length) % PALETTE.length];
+      return c[u] || SIN_COLOR;
     }
 
     /* Fuente base para tooltips/leyendas */
@@ -549,6 +643,10 @@
     Chart.defaults.color = "#666";
 
     /* ---- Selectores ---- */
+
+    /* El tablero abre en el Agente CS. Si no viniera en data.js, el primero. */
+    const AGENTE_POR_DEFECTO = "analyst";
+
     function llenarAgentes() {
       const previo = agenteSel.value;
       agenteSel.innerHTML = "";
@@ -558,6 +656,7 @@
         agenteSel.appendChild(o);
       });
       if (agentes().includes(previo)) agenteSel.value = previo;
+      else if (agentes().includes(AGENTE_POR_DEFECTO)) agenteSel.value = AGENTE_POR_DEFECTO;
       else if (agentes().length) agenteSel.value = agentes()[0];
       agente = agenteSel.value;
     }
@@ -566,7 +665,10 @@
       const previa = sel.value;
       const semanas = semanasDe(agente);
       sel.innerHTML = "";
-      semanas.forEach(s => { const o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
+      // De la más actual a la más antigua: casi siempre se busca una reciente.
+      // Solo se invierte el desplegable; `semanas` sigue en orden cronológico,
+      // que es el que usan el eje de barras y el clic en una barra.
+      [...semanas].reverse().forEach(s => { const o = document.createElement("option"); o.value = s; o.textContent = s; sel.appendChild(o); });
       // Se conserva la semana elegida solo si el agente nuevo tuvo movimiento en
       // ella: así comparar la misma semana entre agentes funciona, pero cambiar a
       // uno que esa semana no se usó no deja la pantalla en blanco como si el
@@ -577,8 +679,8 @@
 
     /* La semana por defecto es la última CON movimiento, no la última del
        calendario: las semanas vacías del final existen para que el eje de barras
-       llegue hasta hoy, pero abrir el tablero en una de ellas muestra un pie vacío
-       y parece que el agente no se usa. Si no hubo nada nunca, la última. */
+       llegue hasta hoy, pero abrir el tablero en una de ellas muestra el uso por
+       usuario vacío y parece que el agente no se usa. Si no hubo nada nunca, la última. */
     function ultimaConDatos(semanas) {
       for (let i = semanas.length - 1; i >= 0; i--) {
         const s = semanas[i];
@@ -587,53 +689,98 @@
       return semanas[semanas.length - 1];
     }
 
-    /* ==================== 1) BARRAS: por semana ==================== */
+    /* ============ 1) BARRAS HORIZONTALES: consultas por semana ============ */
+    /* Con el estilo de «% de uso por usuario»: una barra por semana, la cantidad
+       al final. Los datos van en orden cronológico —el índice que llega al clic
+       es el de `semanas`— y el eje se invierte para que la más reciente quede
+       arriba, como en el desplegable. */
+    const ALTO_FILA_SEMANA = 30;
     const barChart = new Chart(document.getElementById("barChart"), {
       type: "bar",
-      data: { labels: [], datasets: [{ label: "Consultas", data: [], backgroundColor: [], borderRadius: 4, maxBarThickness: 64 }] },
+      plugins: [ChartDataLabels],
+      data: {
+        labels: [], datasets: [{
+          label: "Consultas", data: [], semanas: [], backgroundColor: [],
+          borderRadius: 4, borderSkipped: "start", maxBarThickness: 22
+        }]
+      },
       options: {
+        indexAxis: "y",
         responsive: true, maintainAspectRatio: false,
+        layout: { padding: { right: 40 } },   // lugar para la cantidad al final
         onClick: (evt, elements) => {
           if (!elements.length) return;
           const semana = semanasDe(agente)[elements[0].index];   // barra clickeada -> semana
           if (semana && sel.value !== semana) { sel.value = semana; render(); }
         },
         onHover: (evt, elements) => { evt.native.target.style.cursor = elements.length ? "pointer" : "default"; },
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: items => items.length ? items[0].dataset.semanas[items[0].dataIndex] : "",
+              label: c => ` ${c.raw} ${c.raw === 1 ? "consulta" : "consultas"}`
+            }
+          },
+          datalabels: {
+            anchor: "end", align: "end", offset: 4, clamp: true,
+            color: "#2C3E50", font: { family: "'Poppins', sans-serif", weight: "600", size: 11.5 },
+            formatter: v => num.format(v),
+            // solo las semanas de la ventana: el plugin dibuja también las de
+            // afuera, y el rótulo de la semana anterior asomaba bajo el eje
+            display: ctx => {
+              const y = ctx.chart.scales.y;
+              return ctx.dataIndex >= y.min && ctx.dataIndex <= y.max;
+            }
+          }
+        },
         scales: {
-          y: { beginAtZero: true, grid: { color: "#f0f0f0" }, ticks: { precision: 0 } },
-          x: { grid: { display: false } }
+          x: { display: false, beginAtZero: true },
+          y: { reverse: true, grid: { display: false }, border: { display: false }, ticks: { color: "#2C3E50", font: { size: 11.5 } } }
         }
       }
     });
 
-    /* ==================== 2) PIE: % de uso por usuario ==================== */
-    const pieChart = new Chart(document.getElementById("pieChart"), {
-      type: "doughnut",
-      plugins: [ChartDataLabels],   // solo el pie usa las etiquetas
-      data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderColor: "#fff", borderWidth: 2 }] },
+    /* ============ 2) BARRAS HORIZONTALES: % de uso por usuario ============ */
+    /* Una barra por persona, de mayor a menor, hasta 7; la 8.ª es «Otros».
+       Reemplaza al pie, que pintaba por puesto (el 1.º siempre verde, el 2.º
+       siempre azul…) y al cambiar de semana la misma persona cambiaba de color.
+       Acá el color es el de la persona —el mismo que en las líneas— y «Otros» va
+       en gris: no es nadie a quien seguir. Cada barra dice cantidad - %. */
+    const usoChart = new Chart(document.getElementById("usoChart"), {
+      type: "bar",
+      plugins: [ChartDataLabels],   // solo este gráfico lleva rótulos
+      data: {
+        labels: [], datasets: [{
+          label: "% de uso", data: [], consultas: [], personas: [], backgroundColor: [],
+          borderRadius: 4, borderSkipped: "start", maxBarThickness: 24
+        }]
+      },
       options: {
-        responsive: true, maintainAspectRatio: false, cutout: "58%",
+        indexAxis: "y",
+        responsive: true, maintainAspectRatio: false,
+        layout: { padding: { right: 76 } },   // lugar para «cantidad - %» al final
         plugins: {
-          legend: { position: "bottom", labels: { boxWidth: 12, boxHeight: 12, padding: 12, font: { size: 11.5 } } },
+          legend: { display: false },
           tooltip: {
             callbacks: {
-              label: (c) => {
-                const tot = c.dataset.data.reduce((a, b) => a + b, 0);
-                const pct = tot ? (c.raw / tot * 100).toFixed(1) : 0;
-                return ` ${c.label}: ${c.raw} (${pct}%)`;
+              label: c => {
+                const n = c.dataset.consultas[c.dataIndex];
+                const p = c.dataset.personas[c.dataIndex];
+                return ` ${n} ${n === 1 ? "consulta" : "consultas"} (${c.raw.toFixed(1)}%)`
+                  + (p ? ` · ${p} personas` : "");
               }
             }
           },
           datalabels: {
-            color: "#fff", font: { family: "'Poppins', sans-serif", weight: "700", size: 12 },
-            formatter: (val, ctx) => {
-              const tot = ctx.dataset.data.reduce((a, b) => a + b, 0);
-              if (!tot) return "";
-              const pct = val / tot * 100;
-              return pct < 5 ? "" : pct.toFixed(1) + "%";   // oculta rótulos de porciones muy chicas
-            }
+            anchor: "end", align: "end", offset: 4, clamp: true,
+            color: "#2C3E50", font: { family: "'Poppins', sans-serif", weight: "600", size: 11.5 },
+            formatter: (v, ctx) => `${ctx.dataset.consultas[ctx.dataIndex]} - ${v.toFixed(1)}%`
           }
+        },
+        scales: {
+          x: { display: false, beginAtZero: true },
+          y: { grid: { display: false }, border: { display: false }, ticks: { color: "#2C3E50", font: { size: 11.5 } } }
         }
       }
     });
@@ -652,6 +799,219 @@
         }
       }
     });
+
+    /* ==================== 4) COSTO DEL LLM ==================== */
+    /* DATA[agente].costo lo arma costos.py: por semana, 7 días con llamadas,
+       tokens y costo por tipo, y la lista de llamadas con detalle. Los días vienen
+       de CloudWatch (toda la cuenta) y dan el costo, las llamadas y los tokens;
+       las llamadas con detalle vienen de la memoria del agente y dan el tiempo de
+       respuesta. Solo el Agente CS trae este bloque. */
+    const TIPOS = [
+      ["input", "Entrada sin caché"],
+      ["cache_read", "Caché leída"],
+      ["cache_write", "Caché escrita"],
+      ["output", "Salida"],
+    ];
+    const TEAL = "#00594C";
+    const num = new Intl.NumberFormat("es-PE");
+
+    /* Dólares con los decimales que la cifra necesita: una semana se lee en
+       centavos, una llamada en milésimos. */
+    function usd(v) {
+      if (v == null) return "–";
+      const dec = v === 0 || v >= 1 ? 2 : v >= 0.01 ? 3 : 4;
+      return "US$ " + v.toLocaleString("es-PE", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    }
+    function tokens(v) {
+      if (v >= 1e6) return (v / 1e6).toLocaleString("es-PE", { maximumFractionDigits: 1 }) + " M";
+      if (v >= 1e4) return (v / 1e3).toLocaleString("es-PE", { maximumFractionDigits: 1 }) + " k";
+      return num.format(v);
+    }
+
+    const costoDe = (a, s) => ((DATA[a] || {}).costo || { semanas: {} }).semanas[s];
+
+    /* El gráfico de costo tiene dos vistas, con el selector Día / Semana:
+         dia     los 7 días de la semana elegida
+         semana  el total de cada semana, la elegida resaltada; clic la elige,
+                 igual que en «Consultas por semana», y muestra la misma ventana
+                 de 10 semanas que ese gráfico.
+       Cada barra lleva su fila {llamadas, tokens, costo} para el tooltip, que es
+       el mismo en las dos vistas. */
+    let costoVista = "dia";
+
+    const costoDiaChart = new Chart(document.getElementById("costoDiaChart"), {
+      type: "bar",
+      data: { labels: [], datasets: [{ label: "Costo", data: [], filas: [], backgroundColor: TEAL, borderRadius: 4, maxBarThickness: 48 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        onClick: (evt, elements) => {
+          if (costoVista !== "semana" || !elements.length) return;
+          const semana = semanasDe(agente)[elements[0].index];
+          if (semana && sel.value !== semana) { sel.value = semana; render(); }
+        },
+        onHover: (evt, elements) => {
+          evt.native.target.style.cursor = costoVista === "semana" && elements.length ? "pointer" : "default";
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: c => {
+                const d = c.dataset.filas[c.dataIndex];
+                return ` ${usd(d.costo.total)} · ${num.format(d.llamadas)} ${d.llamadas === 1 ? "llamada" : "llamadas"}`;
+              },
+              afterLabel: c => {
+                const d = c.dataset.filas[c.dataIndex];
+                return TIPOS.map(([t, nombre]) => `${nombre}: ${tokens(d.tokens[t])} tok · ${usd(d.costo[t])}`);
+              }
+            }
+          }
+        },
+        scales: {
+          // el eje con los mismos decimales en todas las marcas: usd() los
+          // ajusta a cada cifra y el eje quedaba con «0.500» junto a «1.00»
+          y: { beginAtZero: true, grid: { color: "#f0f0f0" }, ticks: { maxTicksLimit: 6, callback: v => "US$ " + v.toFixed(2) } },
+          x: { grid: { display: false } }
+        }
+      }
+    });
+
+    /* Suma días -> una fila con la misma forma que un día: así el tooltip sirve
+       igual para un día que para una semana entera. */
+    function sumarDias(dias) {
+      const s = { llamadas: 0, tokens: {}, costo: { total: 0 } };
+      TIPOS.forEach(([t]) => { s.tokens[t] = 0; s.costo[t] = 0; });
+      dias.forEach(d => {
+        s.llamadas += d.llamadas;
+        s.costo.total += d.costo.total;
+        TIPOS.forEach(([t]) => { s.tokens[t] += d.tokens[t]; s.costo[t] += d.costo[t]; });
+      });
+      return s;
+    }
+
+    /* Pinta el gráfico de costo en la vista elegida. Devuelve si hay algo que
+       mostrar, para el estado vacío. */
+    function pintarCosto(semana) {
+      const ds = costoDiaChart.data.datasets[0];
+      const x = costoDiaChart.options.scales.x;
+      let filas;
+      if (costoVista === "dia") {
+        filas = (costoDe(agente, semana) || { dias: [] }).dias;
+        costoDiaChart.data.labels = diasDe(agente, semana);
+        ds.backgroundColor = TEAL;
+        x.min = x.max = undefined;
+        document.getElementById("costoSub").textContent =
+          `Cada día de la ${semana.split(" · ")[0]} · estimado: tokens × precio de lista, no la factura de AWS · incluye cuentas internas`;
+      } else {
+        const semanas = semanasDe(agente);
+        filas = semanas.map(s => sumarDias((costoDe(agente, s) || { dias: [] }).dias));
+        costoDiaChart.data.labels = semanas.map(s => s.split(" · ")[0]);
+        ds.backgroundColor = semanas.map(s => s === semana ? "#00CC75" : TEAL);
+        const conVentana = semanas.length > SEMANAS_VISIBLES;
+        x.min = conVentana ? barDesde : undefined;
+        x.max = conVentana ? barDesde + SEMANAS_VISIBLES - 1 : undefined;
+        document.getElementById("costoSub").textContent =
+          "Total de cada semana · clic en una barra para elegirla · estimado · incluye cuentas internas";
+      }
+      ds.data = filas.map(f => f.costo.total);
+      ds.filas = filas;
+      costoDiaChart.update();
+      return filas.some(f => f.llamadas);
+    }
+
+    /* Selector Día / Semana */
+    document.querySelectorAll("#costoVista button").forEach(b => b.addEventListener("click", () => {
+      if (b.dataset.vista === costoVista) return;
+      costoVista = b.dataset.vista;
+      document.querySelectorAll("#costoVista button").forEach(o => {
+        const activo = o.dataset.vista === costoVista;
+        o.classList.toggle("activo", activo);
+        o.setAttribute("aria-pressed", activo);
+      });
+      renderCosto(sel.value);
+    }));
+
+    /* Fecha (dd/mm) de la llamada con detalle más vieja del agente, o null. Las
+       semanas van en orden cronológico y, dentro de cada una, las llamadas de la
+       más reciente a la más vieja: es la última de la primera semana con filas. */
+    function primeraConDetalle() {
+      const semanas = ((DATA[agente] || {}).costo || { semanas: {} }).semanas;
+      for (const s of semanasDe(agente)) {
+        const ll = (semanas[s] || {}).llamadas || [];
+        if (ll.length) return ll[ll.length - 1].cuando.split(" ")[0];
+      }
+      return null;
+    }
+
+    /* KPIs de costo y gráfico de costo. Para un agente sin uso del LLM (LeIA,
+       GDP) quedan en «–» y el gráfico lo dice: el lugar es fijo para que el
+       tablero no cambie de forma al pasar de un agente a otro. Devuelve el aviso
+       si una de las fuentes del costo no respondió. */
+    function renderCosto(semana) {
+      const bloque = (DATA[agente] || {}).costo;
+      const info = ((META.agentes || {})[agente] || {}).costo || {};
+      const s = bloque ? costoDe(agente, semana) : null;
+      const dias = s ? s.dias : [];
+      const total = dias.reduce((a, d) => a + d.costo.total, 0);
+      const llamadas = dias.reduce((a, d) => a + d.llamadas, 0);
+      const tok = dias.reduce((a, d) => a + TIPOS.reduce((x, [t]) => x + d.tokens[t], 0), 0);
+
+      document.getElementById("kpiCosto").textContent = s ? usd(total) : "–";
+      document.getElementById("kpiLlamadas").textContent = s ? num.format(llamadas) : "–";
+      document.getElementById("kpiCostoLlamada").textContent = llamadas ? usd(total / llamadas) : "–";
+      document.getElementById("kpiTokens").textContent = s ? tokens(tok) : "–";
+      document.getElementById("kpiCostoCaja").title = bloque
+        ? "Estimado: tokens medidos × precio de lista. No es la factura de AWS. Incluye cuentas internas."
+        : "Este agente no registra su uso del LLM.";
+
+      /* Tiempo de respuesta: por consulta, la suma de la latencia de sus llamadas
+         al LLM, que en un turno van una tras otra. Es un piso: no incluye lo que
+         tardan las herramientas (las consultas a la base), que el runtime no
+         guarda. Sale del detalle por llamada: con las cuentas internas (el tiempo
+         es del agente, no de quién pregunta) y desde que el agente guarda ese
+         detalle. Un turno con alguna llamada sin latencia no entra: su suma
+         saldría corta. */
+      const detalle = s ? s.llamadas : [];
+      const turnos = {};
+      detalle.forEach(l => {
+        const t = turnos[l.turno] || (turnos[l.turno] = { ms: 0, completo: true, interna: false });
+        if (l.latencia_ms == null) t.completo = false; else t.ms += l.latencia_ms;
+        if (l.interna) t.interna = true;
+      });
+      const completos = Object.values(turnos).filter(t => t.completo);
+      const tiempos = completos.map(t => t.ms);
+      const nInternas = completos.filter(t => t.interna).length;
+      const promedio = tiempos.length ? tiempos.reduce((a, b) => a + b, 0) / tiempos.length : null;
+      document.getElementById("kpiTiempo").textContent = promedio == null ? "–"
+        : (promedio / 1000).toLocaleString("es-PE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " s";
+      /* Qué mide y sobre cuántas consultas va en el tooltip del KPI, no a la
+         vista. El agente guarda el detalle desde que se desplegó ese cambio: en
+         una semana de antes, el tooltip dice desde cuándo hay, para que el «–»
+         no parezca una falla. */
+      const primera = bloque ? primeraConDetalle() : null;
+      document.getElementById("kpiTiempoCaja").title = tiempos.length
+        ? `Por consulta: la suma de la latencia de sus llamadas al LLM, sin lo que tardan las herramientas. `
+          + `Promedio de ${num.format(tiempos.length)} ${tiempos.length === 1 ? "consulta" : "consultas"}`
+          + (nInternas ? `, ${num.format(nInternas)} de cuentas internas.` : ".")
+        : !bloque ? "Este agente no registra su uso del LLM."
+          : primera ? `Sin consultas con detalle esta semana: el agente guarda la latencia de cada llamada desde el ${primera}.`
+            : "El agente todavía no guarda el detalle por llamada.";
+
+      if (!bloque) {
+        costoDiaChart.data.labels = [];
+        costoDiaChart.data.datasets[0].data = [];
+        costoDiaChart.update();
+        vacio("vacioCostoDia", true, "Este agente no registra su uso del LLM: el costo está solo para el Agente CS");
+        return "";
+      }
+      const hayCosto = pintarCosto(semana);
+      const sinUso = info.ok === false && !hayCosto ? "Sin datos: CloudWatch no respondió"
+        : costoVista === "semana" ? "Sin llamadas al LLM registradas" : "Sin llamadas al LLM esta semana";
+      vacio("vacioCostoDia", !hayCosto, sinUso);
+      return info.ok === false
+        ? `<b>Costo incompleto.</b> No se pudo leer una de sus fuentes — ${info.detalle || "motivo desconocido"}.`
+        : "";
+    }
 
     /* ==================== Render ==================== */
     function vacio(id, on, texto) {
@@ -672,16 +1032,21 @@
       const avisos = [];
       if (META.demo) avisos.push("<b>Datos de demostración.</b> No salen de ninguna base: se generaron con <code>build_data.py --demo</code>.");
       if (info.ok === false) avisos.push(`<b>${DATA[agente].nombre}: sin datos.</b> No se pudo leer su fuente — ${info.detalle || "motivo desconocido"}. Lo que se ve abajo está vacío, no en cero.`);
+      // la ventana de semanas primero: el costo por semana la usa
+      encuadrar(semanasDe(agente), semana);
+      const avisoCosto = renderCosto(semana);
+      if (avisoCosto) avisos.push(avisoCosto);
       const aviso = document.getElementById("aviso");
       aviso.innerHTML = avisos.join("<br>");
       aviso.classList.toggle("on", avisos.length > 0);
 
       if (!semana) {                              // agente sin ninguna semana
-        [["kpiTotal", "–"], ["kpiUsers", "–"], ["kpiAvg", "–"], ["kpiPeak", "–"]]
+        [["kpiTotal", "–"], ["kpiUsers", "–"], ["kpiAvg", "–"]]
           .forEach(([id, v]) => document.getElementById(id).textContent = v);
-        [pieChart, lineChart, barChart].forEach(c => { c.data.labels = []; c.data.datasets.forEach(d => d.data = []); c.update(); });
+        [usoChart, lineChart, barChart].forEach(c => { c.data.labels = []; c.data.datasets.forEach(d => d.data = []); c.update(); });
+        usoBox.style.height = semanasBox.style.height = ALTO_MIN + "px";
         barNav.classList.add("oculto");
-        ["vacioPie", "vacioBar", "vacioLine"].forEach(id => vacio(id, true, "Sin datos para este agente"));
+        ["vacioUso", "vacioBar", "vacioLine"].forEach(id => vacio(id, true, "Sin datos para este agente"));
         return;
       }
 
@@ -690,31 +1055,31 @@
 
       /* KPIs */
       const total = totalSemana(agente, semana);
-      const porDia = totalPorDia(agente, semana);
-      const pico = total ? dias[porDia.indexOf(Math.max(...porDia))] : "–";
       document.getElementById("kpiTotal").textContent = total;
       document.getElementById("kpiUsers").textContent = usuarios.length;
       document.getElementById("kpiAvg").textContent = (total / dias.length).toFixed(1);
-      document.getElementById("kpiPeak").textContent = pico;
 
-      /* Pie: top 5 usuarios + "Otros" con el resto */
+      /* Uso por usuario: los 7 que más consultaron y el resto junto en «Otros»,
+         que va última aunque sume más que alguno de arriba. Con 8 personas justas
+         se ven las 8: un «Otros» de una sola persona escondería un nombre sin
+         ahorrar lugar. */
       const ranking = usuarios
         .map(u => ({ u, total: totalUsuarioSemana(agente, semana, u) }))
         .sort((a, b) => b.total - a.total);
-      const top = ranking.slice(0, 5);
-      const resto = ranking.slice(5);
-      const pieLabels = top.map(r => r.u);
-      const pieData = top.map(r => r.total);
-      const pieColors = top.map((_, i) => PIE_COLORS[i]);
-      if (resto.length) {
-        pieLabels.push("Otros");
-        pieData.push(resto.reduce((a, r) => a + r.total, 0));
-        pieColors.push(PIE_OTROS);
-      }
-      pieChart.data.labels = pieLabels;
-      pieChart.data.datasets[0].data = pieData;
-      pieChart.data.datasets[0].backgroundColor = pieColors;
-      pieChart.update();
+      const filas = ranking.length > MAX_BARRAS ? ranking.slice(0, MAX_BARRAS - 1) : ranking;
+      const resto = ranking.slice(filas.length);
+      const barras = filas.map(r => ({ ...r, color: colorDe(r.u), personas: 0 }));
+      if (resto.length) barras.push({
+        u: "Otros", total: resto.reduce((a, r) => a + r.total, 0),
+        color: SIN_COLOR, personas: resto.length
+      });
+      usoBox.style.height = Math.max(ALTO_MIN, barras.length * ALTO_FILA) + "px";
+      usoChart.data.labels = barras.map(r => r.u);
+      usoChart.data.datasets[0].data = barras.map(r => total ? r.total / total * 100 : 0);
+      usoChart.data.datasets[0].consultas = barras.map(r => r.total);
+      usoChart.data.datasets[0].personas = barras.map(r => r.personas);
+      usoChart.data.datasets[0].backgroundColor = barras.map(r => r.color);
+      usoChart.update();
 
       /* Líneas: una por usuario, a lo largo de los días */
       lineChart.data.labels = dias;
@@ -739,7 +1104,7 @@
       const sinDatos = info.ok === false;
       const texto = sinDatos ? "Sin datos: la fuente del agente no respondió"
         : "Sin consultas registradas";
-      vacio("vacioPie", total === 0, texto);
+      vacio("vacioUso", total === 0, texto);
       vacio("vacioLine", total === 0, texto);
       vacio("vacioBar", totalAgente === 0, texto);
     }
@@ -755,12 +1120,15 @@
     function pintarBarras(semanas, semana) {
       barChart.data.labels = semanas.map(s => s.split(" · ")[0]);
       barChart.data.datasets[0].data = semanas.map(s => totalSemana(agente, s));
+      barChart.data.datasets[0].semanas = semanas;
       barChart.data.datasets[0].backgroundColor =
         semanas.map(s => s === semana ? "#00CC75" : "#00594C");
 
       const conVentana = semanas.length > SEMANAS_VISIBLES;
-      barChart.options.scales.x.min = conVentana ? barDesde : undefined;
-      barChart.options.scales.x.max = conVentana ? barDesde + SEMANAS_VISIBLES - 1 : undefined;
+      barChart.options.scales.y.min = conVentana ? barDesde : undefined;
+      barChart.options.scales.y.max = conVentana ? barDesde + SEMANAS_VISIBLES - 1 : undefined;
+      semanasBox.style.height =
+        Math.max(ALTO_MIN, Math.min(semanas.length, SEMANAS_VISIBLES) * ALTO_FILA_SEMANA) + "px";
       barChart.update();
 
       /* Con 10 semanas o menos entran todas: la navegación estorbaría */
@@ -788,6 +1156,8 @@
       const semanas = semanasDe(agente);
       barDesde = tope(barDesde + paso, semanas.length);
       pintarBarras(semanas, sel.value);
+      // el costo por semana muestra la misma ventana que las consultas
+      if (costoVista === "semana" && (DATA[agente] || {}).costo) pintarCosto(sel.value);
     }
     barPrev.addEventListener("click", () => moverBarras(-SEMANAS_VISIBLES));
     barNext.addEventListener("click", () => moverBarras(SEMANAS_VISIBLES));
@@ -837,10 +1207,20 @@
     agenteSel.addEventListener("change", e => { agente = e.target.value; llenarSemanas(); render(); });
     sel.addEventListener("change", render);
 
+    /* Las etiquetas de los ejes se miden en el canvas y Chart.js guarda esa medida
+       por texto: si el primer render corre antes de que cargue Poppins, queda el
+       ancho de la fuente de reserva —más angosta— y los nombres largos salen
+       cortados en el gráfico de uso. Se espera a la fuente, como mucho 2 s: sin
+       red a Google Fonts se pinta igual, con la de reserva. */
+    const fuenteLista = Promise.race([
+      Promise.all(["400 12px Poppins", "600 12px Poppins"].map(f => document.fonts.load(f))),
+      new Promise(r => setTimeout(r, 2000))
+    ]).catch(() => { });
+
     llenarAgentes();
     llenarSemanas();
     showUpdatedAt();
-    render();
+    fuenteLista.then(render);
   </script>
 </body>
 

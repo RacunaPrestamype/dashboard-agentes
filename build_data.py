@@ -28,20 +28,26 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import colores
+import costos
 from fuentes import AGENTES, base
 
 OUT_PATH = Path(__file__).resolve().parent / "data.js"
 
-# Colores por usuario, asignados por orden de aparición en toda la historia del
-# agente (no por el ranking de la semana): así una persona conserva su color al
-# cambiar de semana. Con más usuarios que colores hay repetición; la leyenda
-# sigue siendo lo que identifica.
-PALETA = ["#00594C", "#00CC75", "#2a78d6", "#E76F51", "#1E2761",
-          "#F4A261", "#4a3aa7", "#8FC9B0", "#2C3E50", "#008300"]
-
-
 def _total(semanas: dict) -> int:
     return sum(sum(sum(v) for v in s["usuarios"].values()) for s in semanas.values())
+
+
+def _por_uso(semanas: dict) -> list[str]:
+    """Usuarios de mayor a menor uso en toda la historia del agente; a igual
+    total, el que apareció primero. Es el orden en que reciben color los que
+    todavía no tienen: así la primera vez los ocho colores validados van a
+    quienes más se buscan en el gráfico."""
+    totales: dict[str, int] = {}
+    for s in semanas.values():
+        for u, dias in s["usuarios"].items():
+            totales[u] = totales.get(u, 0) + sum(dias)
+    return sorted(base.usuarios_de(semanas), key=lambda u: -totales[u])
 
 
 def recolectar(claves: list[str]) -> tuple[dict, dict]:
@@ -61,14 +67,49 @@ def recolectar(claves: list[str]) -> tuple[dict, dict]:
     return eventos, estado
 
 
-def construir(eventos: dict, estado: dict, ahora: datetime) -> tuple[dict, dict]:
-    """Los eventos de todas las fuentes -> (datos, meta) tal como los lee el front."""
+def recolectar_uso_llm(claves: list[str], eventos: dict, ahora: datetime) -> dict:
+    """El uso del LLM de los agentes que lo exponen (hoy, el Agente CS).
+
+    Son dos lecturas independientes —el total diario de CloudWatch y el detalle
+    por llamada de la memoria— y una puede fallar sin la otra: se muestra lo que
+    haya, con el motivo de lo que falte. Se pide desde el lunes del evento más
+    viejo, que es donde arrancan las semanas del tablero."""
+    fechas = [e["cuando"].date() for evs in eventos.values() for e in evs]
+    desde = base.lunes_de(min(fechas) if fechas else (ahora - timedelta(days=90)).date())
+    uso = {}
+    for clave in claves:
+        modulo = AGENTES[clave]
+        if not hasattr(modulo, "leer_uso_diario"):
+            continue
+        r = {"dias": [], "llamadas": [], "fallas": []}
+        for campo, leer in (("dias", lambda: modulo.leer_uso_diario(costos.modelos(), desde)),
+                            ("llamadas", modulo.leer_llamadas)):
+            try:
+                r[campo] = leer()
+            except Exception as exc:                         # noqa: BLE001
+                r["fallas"].append(f"{campo}: {type(exc).__name__}: {exc}")
+                print(f"   aviso: {clave} sin uso del LLM ({campo}) -> {exc}",
+                      file=sys.stderr)
+        uso[clave] = r
+    return uso
+
+
+def construir(eventos: dict, estado: dict, ahora: datetime,
+              asignados: dict, uso_llm: dict | None = None) -> tuple[dict, dict]:
+    """Los eventos de todas las fuentes -> (datos, meta) tal como los lee el front.
+
+    `asignados` es {agente: {usuario: color}} con los colores ya fijados (lo que
+    hay en colores.json). Se actualiza en el lugar con los usuarios nuevos; quien
+    llama decide si guardarlo. `uso_llm` es lo de `recolectar_uso_llm`: solo los
+    agentes que aparecen ahí llevan el bloque de costo."""
+    uso_llm = uso_llm or {}
     por_semana, ancla = base.agregar(eventos, ahora)
 
     datos, agentes = {}, {}
     for clave, semanas in por_semana.items():
         modulo = AGENTES[clave]
         usuarios = base.usuarios_de(semanas)
+        asignados[clave] = colores.asignar(asignados.get(clave, {}), _por_uso(semanas))
         datos[clave] = {
             "nombre": modulo.NOMBRE,
             "descripcion": modulo.DESCRIPCION,
@@ -81,8 +122,18 @@ def construir(eventos: dict, estado: dict, ahora: datetime) -> tuple[dict, dict]
             "detalle": estado[clave]["detalle"],
             "usuarios": len(usuarios),
             "consultas": _total(semanas),
-            "colores": {u: PALETA[i % len(PALETA)] for i, u in enumerate(usuarios)},
+            # solo los que aparecen: los reservados no le sirven al front
+            "colores": {u: asignados[clave][u] for u in usuarios},
         }
+        if clave in uso_llm:
+            u = uso_llm[clave]
+            datos[clave]["costo"] = costos.armar(u["dias"], u["llamadas"], ancla,
+                                                 list(semanas))
+            agentes[clave]["costo"] = {
+                "ok": not u["fallas"],
+                "detalle": " · ".join(u["fallas"]),
+                "llamadas_detalle": len(u["llamadas"]),
+            }
 
     meta = {
         "generado": ahora.strftime("%d/%m/%Y %H:%M"),
@@ -129,8 +180,31 @@ def demo() -> tuple[dict, dict]:
                 evs.append(base.evento(rnd.choice(personas), cuando))
         eventos[clave] = evs
 
+    # Uso del LLM del Agente CS: ~3 llamadas por consulta, con la forma de los
+    # tokens que se ven en Prod (casi toda la entrada en caché).
+    dias, llamadas = {}, []
+    for i, e in enumerate(eventos["analyst"]):
+        n_llamadas = rnd.randint(1, 5)
+        for n in range(1, n_llamadas + 1):
+            # Todas con la hora del evento, como en la memoria: el uso va en el
+            # mismo evento que la pregunta.
+            fila = {"usuario": e["usuario"], "cuando": e["cuando"],
+                    "turno": f"demo-{i}", "n": n, "de": n_llamadas,
+                    "modelo": "us.openai.gpt-6.1-terra",
+                    "input": rnd.randint(1, 30), "cache_read": rnd.randint(2000, 15000),
+                    "cache_write": rnd.randint(500, 8000), "output": rnd.randint(40, 900),
+                    "latencia_ms": rnd.randint(700, 9000)}
+            llamadas.append(fila)
+            d = dias.setdefault(fila["cuando"].date(), {
+                "fecha": fila["cuando"].date(), "modelo": fila["modelo"], "llamadas": 0,
+                **{t: 0 for t in costos.TIPOS}})
+            d["llamadas"] += 1
+            for t in costos.TIPOS:
+                d[t] += fila[t]
+    uso = {"analyst": {"dias": list(dias.values()), "llamadas": llamadas, "fallas": []}}
+
     estado = {c: {"ok": True, "detalle": "datos fabricados"} for c in gente}
-    datos, meta = construir(eventos, estado, ahora)
+    datos, meta = construir(eventos, estado, ahora, asignados={}, uso_llm=uso)  # no se guardan
     meta["demo"] = True
     return datos, meta
 
@@ -151,8 +225,14 @@ def main() -> None:
             raise SystemExit(2)
 
     eventos, estado = recolectar(claves)
-    datos, meta = construir(eventos, estado, base.ahora_lima())
+    ahora = base.ahora_lima()
+    uso_llm = recolectar_uso_llm(claves, eventos, ahora)
+    # Se carga el archivo entero aunque se pida --solo: solo cambian los agentes
+    # leídos, los demás se guardan como estaban.
+    asignados = colores.cargar()
+    datos, meta = construir(eventos, estado, ahora, asignados, uso_llm)
     escribir(datos, meta)
+    colores.guardar(asignados)
 
     print(f"OK -> {OUT_PATH}")
     print(f"   semanas: {len(next(iter(datos.values()))['semanas']) if datos else 0}"
@@ -162,6 +242,12 @@ def main() -> None:
         print(f"   {clave:8} {marca} consultas: {a['consultas']:5} | "
               f"usuarios: {a['usuarios']:3}"
               + (f" | {a['detalle']}" if not a["ok"] else ""))
+        if "costo" in a:
+            total = sum(d["costo"]["total"] for s in datos[clave]["costo"]["semanas"].values()
+                        for d in s["dias"])
+            print(f"   {'':8} costo LLM estimado: US$ {total:,.2f} | llamadas con "
+                  f"detalle: {a['costo']['llamadas_detalle']}"
+                  + (f" | {a['costo']['detalle']}" if not a["costo"]["ok"] else ""))
 
 
 if __name__ == "__main__":
