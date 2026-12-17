@@ -516,8 +516,7 @@
       <div class="kpi b3"> <span class="num" id="kpiAvg">–</span><span class="lab">Promedio por día</span></div>
       <div class="kpi b4"> <span class="num" id="kpiCosto">–</span><span class="lab">Costo de la semana</span>
         <span class="nota" id="kpiCostoNota">estimado · no es la factura de AWS</span></div>
-      <div class="kpi b5"> <span class="num" id="kpiTiempo">–</span><span class="lab">Tiempo de respuesta promedio</span>
-        <span class="nota" id="kpiTiempoNota">por consulta · solo el LLM, sin herramientas</span></div>
+      <div class="kpi b5" id="kpiTiempoCaja"> <span class="num" id="kpiTiempo">–</span><span class="lab">Tiempo de respuesta promedio</span></div>
       <div class="kpi b6"> <span class="num" id="kpiCostoLlamada">–</span><span class="lab">Costo por llamada</span></div>
       <div class="kpi b7"> <span class="num" id="kpiLlamadas">–</span><span class="lab">Llamadas al LLM</span></div>
       <div class="kpi b8"> <span class="num" id="kpiTokens">–</span><span class="lab">Tokens de la semana</span></div>
@@ -991,17 +990,18 @@
       const promedio = tiempos.length ? tiempos.reduce((a, b) => a + b, 0) / tiempos.length : null;
       document.getElementById("kpiTiempo").textContent = promedio == null ? "–"
         : (promedio / 1000).toLocaleString("es-PE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " s";
-      /* El agente guarda el detalle desde que se desplegó ese cambio: en una
-         semana de antes, la nota dice desde cuándo hay, para que el «–» no
-         parezca una falla. */
+      /* Qué mide y sobre cuántas consultas va en el tooltip del KPI, no a la
+         vista. El agente guarda el detalle desde que se desplegó ese cambio: en
+         una semana de antes, el tooltip dice desde cuándo hay, para que el «–»
+         no parezca una falla. */
       const primera = bloque ? primeraConDetalle() : null;
-      document.getElementById("kpiTiempoNota").textContent = tiempos.length
-        ? `por consulta · ${num.format(tiempos.length)} ${tiempos.length === 1 ? "consulta" : "consultas"}`
-          + (nInternas ? ` (${num.format(nInternas)} ${nInternas === 1 ? "interna" : "internas"})` : "")
-          + " · solo el LLM, sin herramientas"
-        : !bloque ? "este agente no registra su uso del LLM"
-          : primera ? `sin consultas con detalle esta semana · hay desde el ${primera}`
-            : "el agente todavía no guarda el detalle por llamada";
+      document.getElementById("kpiTiempoCaja").title = tiempos.length
+        ? `Por consulta: la suma de la latencia de sus llamadas al LLM, sin lo que tardan las herramientas. `
+          + `Promedio de ${num.format(tiempos.length)} ${tiempos.length === 1 ? "consulta" : "consultas"}`
+          + (nInternas ? `, ${num.format(nInternas)} de cuentas internas.` : ".")
+        : !bloque ? "Este agente no registra su uso del LLM."
+          : primera ? `Sin consultas con detalle esta semana: el agente guarda la latencia de cada llamada desde el ${primera}.`
+            : "El agente todavía no guarda el detalle por llamada.";
 
       if (!bloque) {
         costoDiaChart.data.labels = [];

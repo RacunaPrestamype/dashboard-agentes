@@ -79,8 +79,8 @@ llamadas al LLM de cada turno, que van una tras otra. Es un piso: no incluye lo
 que tardan las herramientas (las consultas a la base), porque el runtime guarda
 la latencia de cada llamada al modelo y no la del turno entero. Sale del
 detalle por llamada: con las cuentas internas (el tiempo es del agente, no de
-quién pregunta) y desde que el agente guarda ese detalle; en una semana de
-antes, el KPI dice desde qué fecha hay. Un turno con alguna llamada sin
+quién pregunta) y desde que el agente guarda ese detalle. Todo esto, y desde qué
+fecha hay detalle, va en el tooltip del KPI: a la vista queda solo el número. Un turno con alguna llamada sin
 latencia no entra en el promedio.
 
 Es un **estimado**: tokens medidos × el precio de lista de `costos.py`. No es
