@@ -16,15 +16,26 @@ tablero no se cae: muestra el UUID corto y sigue. `actors_map.json`, si existe,
 pisa cualquier nombre: es la salida manual para los actores que no están en el
 pool (hoy, uno de nueve).
 
+**El uso del LLM** sale de dos lados, los dos de solo lectura:
+
+- `leer_uso_diario()`: los tokens por hora y por modelo de las métricas
+  `AWS/Bedrock` de CloudWatch (`GetMetricData`). Es todo lo que la cuenta le
+  pidió a cada modelo —incluidas las cuentas internas y los turnos que fallaron—,
+  sin usuario.
+- `leer_llamadas()`: el item `OTHER[USAGE]` que el runtime agrega a cada turno
+  desde el ADR-0069 del agente, con los tokens de cada llamada. Sale de los
+  mismos eventos que las consultas, con el mismo filtro de cuentas internas.
+
 La memoria es de solo lectura desde acá: todas las llamadas son `list_*`.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import base
@@ -146,8 +157,13 @@ def nombres() -> dict[str, str]:
 
 
 # -------------------------------------------------------------- la memoria
-def leer() -> list[dict]:
-    """Los eventos del Agente CS. Levanta si AWS no responde."""
+@functools.lru_cache(maxsize=1)
+def _eventos() -> tuple[tuple[str, datetime, dict], ...]:
+    """(nombre, cuándo, evento) de toda la memoria, sin las cuentas internas.
+
+    Las consultas y el detalle por llamada salen de los mismos eventos: se leen
+    una vez por corrida de build_data. Si AWS falla no queda nada en caché y la
+    próxima llamada reintenta."""
     mem = memoria()
     cli = _cliente("bedrock-agentcore")
 
@@ -176,11 +192,111 @@ def leer() -> list[dict]:
         cuando = ev["eventTimestamp"]
         if isinstance(cuando, str):
             cuando = datetime.fromisoformat(cuando)
-        for p in ev.get("payload", []):
-            conv = p.get("conversational")
-            if conv and conv.get("role") == "USER":
-                salida.append(base.evento(nombre, cuando))
-    return salida
+        salida.append((nombre, cuando, ev))
+    return tuple(salida)
+
+
+def _items(ev: dict, rol: str):
+    """Los textos de los items de un rol dado, en el orden del evento."""
+    for p in ev.get("payload", []):
+        conv = p.get("conversational")
+        if conv and conv.get("role") == rol:
+            yield ((conv.get("content") or {}).get("text") or "")
+
+
+def leer() -> list[dict]:
+    """Los eventos del Agente CS. Levanta si AWS no responde."""
+    return [base.evento(nombre, cuando)
+            for nombre, cuando, ev in _eventos()
+            for _ in _items(ev, "USER")]
+
+
+# ------------------------------------------------------------- uso del LLM
+USAGE = "[USAGE]\n"
+TIPOS = ("input", "cache_read", "cache_write", "output")
+
+
+def leer_llamadas() -> list[dict]:
+    """Una fila por llamada al LLM, desde el item `OTHER[USAGE]` de cada turno.
+
+    Los turnos de antes de que el runtime guardara el uso no lo traen y no
+    aportan filas. Un item que no se puede leer se saltea: es medición, no
+    motivo para dejar al agente sin datos."""
+    filas = []
+    for nombre, cuando, ev in _eventos():
+        for texto in _items(ev, "OTHER"):
+            if not texto.startswith(USAGE):
+                continue
+            try:
+                llamadas = json.loads(texto[len(USAGE):]).get("calls") or []
+            except (ValueError, AttributeError):
+                continue
+            for n, c in enumerate(llamadas, start=1):
+                filas.append({
+                    "usuario": nombre,
+                    "cuando": base.evento(nombre, cuando)["cuando"],
+                    "turno": ev.get("eventId", ""),
+                    "n": n,
+                    "de": len(llamadas),
+                    "modelo": c.get("model") or "",
+                    "input": int(c.get("input_tokens") or 0),
+                    "cache_read": int(c.get("cache_read_tokens") or 0),
+                    "cache_write": int(c.get("cache_write_tokens") or 0),
+                    "output": int(c.get("output_tokens") or 0),
+                    "latencia_ms": c.get("latency_ms"),
+                })
+    return filas
+
+
+# Métrica de CloudWatch de cada tipo de token, y la de llamadas.
+_METRICAS = {
+    "llamadas": "Invocations",
+    "input": "InputTokenCount",
+    "cache_read": "CacheReadInputTokenCount",
+    "cache_write": "CacheWriteInputTokenCount",
+    "output": "OutputTokenCount",
+}
+
+
+def leer_uso_diario(modelos: list[str], desde: date) -> list[dict]:
+    """Tokens y llamadas por día de Lima y por modelo, desde `desde`.
+
+    Se piden por HORA y se suman acá: los períodos de un día de CloudWatch
+    cortan a la medianoche UTC, las 19:00 de Lima, y el uso de la tarde caería
+    en el día siguiente. Con más de 63 días de antigüedad CloudWatch solo
+    guarda datos por hora, y hasta 455 días.
+
+    `modelos` son los `ModelId` a pedir: las métricas son de toda la cuenta, y
+    con SEARCH solo aparecen las que tuvieron datos en las últimas dos semanas,
+    así que un modelo que se dejó de usar se perdería."""
+    ahora = datetime.now(timezone.utc)
+    inicio = datetime.combine(desde, datetime.min.time(), base.LIMA)
+    inicio = max(inicio.astimezone(timezone.utc), ahora - timedelta(days=455))
+    consultas, claves = [], {}
+    for i, modelo in enumerate(modelos):
+        for tipo, metrica in _METRICAS.items():
+            qid = f"m{i}_{tipo}"
+            claves[qid] = (modelo, tipo)
+            consultas.append({"Id": qid, "MetricStat": {
+                "Metric": {"Namespace": "AWS/Bedrock", "MetricName": metrica,
+                           "Dimensions": [{"Name": "ModelId", "Value": modelo}]},
+                "Period": 3600, "Stat": "Sum"}})
+    if not consultas:
+        return []
+
+    por_dia: dict[tuple[date, str], dict] = {}
+    paginas = _cliente("cloudwatch").get_paginator("get_metric_data").paginate(
+        MetricDataQueries=consultas, StartTime=inicio, EndTime=ahora)
+    for pagina in paginas:
+        for r in pagina.get("MetricDataResults", []):
+            modelo, tipo = claves[r["Id"]]
+            for ts, valor in zip(r.get("Timestamps", []), r.get("Values", [])):
+                dia = ts.astimezone(base.LIMA).date()
+                fila = por_dia.setdefault((dia, modelo), {
+                    "fecha": dia, "modelo": modelo, "llamadas": 0,
+                    **{t: 0 for t in TIPOS}})
+                fila[tipo] += int(valor)
+    return sorted(por_dia.values(), key=lambda f: (f["fecha"], f["modelo"]))
 
 
 def disponible() -> tuple[bool, str]:

@@ -6,7 +6,7 @@ Un solo tablero para los tres agentes:
 |-----------|---------------------|-------------------------------------------|--------------------------|
 | `leia`    | **LeIA**            | consultas a la plataforma Gestora          | SQLite (`gestora.db`)    |
 | `gdp`     | **Indicadores GDP** | diseño de indicadores · Gerencia de Datos  | Postgres (rol `tablero`) |
-| `analyst` | **Agente CS**       | consultas del equipo de CS                 | memoria de Bedrock AgentCore |
+| `analyst` | **Agente CS**       | consultas del equipo de CS                 | memoria de Bedrock AgentCore; el costo del LLM, también CloudWatch |
 
 Es el tablero de LeIA —mismo formato, mismos tres gráficos— con un selector de
 agente arriba. Cada agente guarda su uso en otro lado y con otros nombres; acá
@@ -57,10 +57,40 @@ La primera vez, los colores se reparten de mayor a menor uso, así los ocho
 validados van a quienes más se buscan en el gráfico. Con muchas personas algún
 par se va a parecer; el nombre en el eje dice siempre quién es cada una.
 
+### Costo estimado del LLM (solo Agente CS)
+
+Debajo de los gráficos de uso, para la misma semana elegida:
+
+- **KPIs**: costo de la semana, llamadas al LLM, costo promedio por llamada y
+  tokens de la semana.
+- **Costo por día**: el total de cada día. El tooltip lo abre por tipo de token.
+- **Costo por tipo de token**: entrada sin caché, caché leída, caché escrita y
+  salida. Cada tipo tiene otro precio; en el Agente CS casi toda la entrada
+  sale de la caché, y lo que más pesa es la caché escrita y la salida.
+- **Tokens por llamada**: una fila por llamada al LLM, con usuario, posición en
+  el turno («2 de 3»), los cuatro tipos de token, latencia y costo. El turno
+  más reciente va primero, y un borde separa un turno del otro.
+
+Es un **estimado**: tokens medidos × el precio de lista de `costos.py`. No es
+la factura de AWS. Si cambia un precio, se corrige ahí y la próxima
+regeneración recalcula toda la historia, porque lo que se guarda son tokens.
+
+Las dos partes salen de fuentes distintas y no suman lo mismo a propósito:
+
+- **Los KPIs y los dos gráficos** salen de las métricas `AWS/Bedrock` de
+  CloudWatch: todo lo que la cuenta de prod le pidió a cada modelo. Incluye las
+  cuentas internas y los turnos que fallaron, y no dice de quién es cada llamada.
+- **La tabla** sale de la memoria del agente, con el mismo filtro de cuentas
+  internas que las consultas. Solo tiene los turnos desde que el runtime guarda
+  el uso de cada llamada (ítem `OTHER[USAGE]`, ADR-0069 de `analyst-agent`):
+  hasta que ese cambio está en prod, la tabla avisa que todavía no hay detalle.
+
 ### La unidad es la consulta
 
 Todo el tablero cuenta **consultas**: preguntas que una persona le hizo al
-agente. Es lo único que significa lo mismo en los tres, aunque cada uno la
+agente. El bloque de costo es la excepción: cuenta llamadas al LLM y dólares,
+en una sección aparte y con sus propios títulos, nunca en un gráfico de
+consultas. Es lo único que significa lo mismo en los tres, aunque cada uno la
 guarde distinto —una fila de `turns`, una de `turnos`, un mensaje de rol USER en
 la memoria de AgentCore—. No hay selector de métrica: un tablero donde el mismo
 gráfico puede estar contando dos cosas distintas se lee mal apenas alguien manda
@@ -154,8 +184,11 @@ Cada fuente se conecta con lo mínimo para leer:
 - **GDP** usa el rol `tablero`, que solo tiene `SELECT` (`db/04_rol_tablero.sh`
   en ese repo). Nunca el rol `agente`: ese escribe, y un proceso de reporting no
   tiene por qué poder.
-- **Agente CS** solo hace llamadas `list_*` a AgentCore y a Cognito. Las
-  credenciales son las del host, montadas en `/aws` en solo lectura.
+- **Agente CS** solo hace llamadas `list_*` a AgentCore y a Cognito, y
+  `cloudwatch:GetMetricData` para los tokens. Las credenciales son las del
+  host, montadas en `/aws` en solo lectura. Si CloudWatch o la memoria no
+  responden, el bloque de costo muestra lo que haya y avisa qué faltó; las
+  consultas no se ven afectadas.
 
 Lo único que este proceso escribe es su propio `data.js` y `colores.json`, el
 color que ya se le dio a cada persona.
@@ -196,6 +229,7 @@ index.html        el tablero (Chart.js por CDN). Lee window.DASHBOARD_DATA.
 data.js           lo genera build_data.py. El versionado está vacío a propósito.
 build_data.py     orquesta: lee cada fuente, agrega y escribe data.js.
 colores.py        el color de cada persona: distinto de los demás y fijo.
+costos.py         precios del LLM por modelo y el costo armado por semana y día.
 colores.json      lo genera build_data.py; no se versiona. Borrarlo reasigna.
 serve.py          sirve la carpeta + /regenerar y /salud.
 fuentes/
@@ -203,6 +237,7 @@ fuentes/
   leia.py         SQLite de LeIA        -> consultas
   gdp.py          Postgres de GDP       -> consultas
   analyst.py      AgentCore + Cognito   -> consultas  (Agente CS)
+                  CloudWatch + AgentCore -> uso del LLM: tokens por día y por llamada
 ```
 
 El corte es ese: **una fuente sabe de su origen y de nada más**, y devuelve
@@ -222,6 +257,10 @@ dónde salieron.
 2. Su línea en `AGENTES`, en `fuentes/__init__.py`.
 
 Nada más: selector, semanas, colores, KPIs y los tres gráficos salen solos.
+
+Para que muestre el bloque de costo, el módulo suma `leer_uso_diario(modelos,
+desde)` y `leer_llamadas()`, con las formas que describe `costos.py`, y sus
+modelos van en `PRECIOS`.
 
 ---
 
