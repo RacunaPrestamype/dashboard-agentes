@@ -6,7 +6,7 @@ Un solo tablero para los tres agentes:
 |-----------|---------------------|-------------------------------------------|--------------------------|
 | `leia`    | **LeIA**            | consultas a la plataforma Gestora          | SQLite (`gestora.db`)    |
 | `gdp`     | **Indicadores GDP** | diseño de indicadores · Gerencia de Datos  | Postgres (rol `tablero`) |
-| `analyst` | **Agente CS**       | consultas del equipo de CS                 | memoria de Bedrock AgentCore |
+| `analyst` | **Agente CS**       | consultas del equipo de CS                 | memoria de Bedrock AgentCore; el costo del LLM, también CloudWatch |
 
 Es el tablero de LeIA —mismo formato, mismos tres gráficos— con un selector de
 agente arriba. Cada agente guarda su uso en otro lado y con otros nombres; acá
@@ -24,17 +24,92 @@ Arriba, cuatro KPIs de la semana elegida: **total**, **usuarios activos**,
 
 Abajo, los tres gráficos del tablero de LeIA:
 
-- **Pie — % de uso por usuario.** Top 5 de la semana; el resto se junta en
-  «Otros». Responde *quién* está usando el agente.
+- **Barras horizontales — % de uso por usuario.** Las 7 personas que más
+  usaron el agente en la semana, de mayor a menor, y una octava barra «Otros»
+  con el resto. Cada barra dice cantidad y porcentaje. Responde *quién* está
+  usando el agente.
 - **Barras — por semana.** Todas las semanas desde la primera, con la elegida
   resaltada. Clic en una barra la selecciona. Responde *cómo viene la adopción*.
 - **Líneas — por usuario y día de la semana.** Una línea por persona, de lunes a
   domingo. Responde *cómo se reparte la semana* y quién sostiene el uso.
 
+### Cada persona tiene su color
+
+El color de una persona es el mismo en todas las semanas y en los dos gráficos
+que la muestran —uso por usuario y líneas—, así se la sigue al cambiar de
+semana aunque cambie de puesto. Lo asigna `colores.py`, nunca el ranking de la
+semana, con dos reglas:
+
+- **Distinto, con salto.** Las primeras ocho personas reciben la paleta
+  categórica validada (se distingue también con daltonismo). Desde la novena,
+  cada persona nueva recibe el color **más lejano a todos los que ya están en
+  uso**, medido en OKLab. No es al azar a propósito: con 22 colores al azar, el
+  par más parecido queda típicamente a ΔE 2.5, indistinguible; así, hasta 24
+  personas ningún par baja de ΔE 9.4, lo mismo que separa al par más cercano de
+  los ocho validados.
+- **Fijo.** Un color dado no se recalcula: queda en `colores.json` y se respeta
+  en cada regeneración. Si se recalculara, alguien que entra o sale —en el
+  Agente CS los eventos vencen a los 90 días— movería el color de todos los
+  demás. El de quien deja de aparecer queda reservado: si vuelve, vuelve con el
+  suyo.
+
+La primera vez, los colores se reparten de mayor a menor uso, así los ocho
+validados van a quienes más se buscan en el gráfico. Con muchas personas algún
+par se va a parecer; el nombre en el eje dice siempre quién es cada una.
+
+### Costo estimado del LLM (solo Agente CS)
+
+Debajo de los gráficos de uso, para la misma semana elegida:
+
+- **KPIs**: costo de la semana, llamadas al LLM, costo promedio por llamada,
+  tokens de la semana y **tiempo de respuesta promedio**.
+- **Costo del agente**, con un selector **Día / Semana**: el total de cada día
+  de la semana elegida, o el de cada semana (la elegida resaltada; clic en una
+  barra la elige, como en «Consultas por semana», y muestra la misma ventana de
+  10 semanas). El tooltip lo abre por tipo de token.
+- **Costo por tipo de token**: entrada sin caché, caché leída, caché escrita y
+  salida. Cada tipo tiene otro precio; en el Agente CS casi toda la entrada
+  sale de la caché, y lo que más pesa es la caché escrita y la salida.
+- **Tokens por llamada**: una fila por llamada al LLM, con usuario, posición en
+  el turno («2 de 3»), los cuatro tipos de token, latencia y costo. El turno
+  más reciente va primero, y un borde separa un turno del otro. Las llamadas de
+  cuentas internas aparecen en gris, con la etiqueta «interna».
+
+**El tiempo de respuesta es por consulta**: la suma de la latencia de las
+llamadas al LLM de cada turno, que van una tras otra. Es un piso: no incluye lo
+que tardan las herramientas (las consultas a la base), porque el runtime guarda
+la latencia de cada llamada al modelo y no la del turno entero. Sale del
+detalle por llamada, así que cubre lo mismo que la tabla: con las cuentas
+internas (el tiempo es del agente, no de quién pregunta) y desde que el agente
+guarda ese detalle. Un turno con alguna llamada sin
+latencia no entra en el promedio.
+
+Es un **estimado**: tokens medidos × el precio de lista de `costos.py`. No es
+la factura de AWS. Si cambia un precio, se corrige ahí y la próxima
+regeneración recalcula toda la historia, porque lo que se guarda son tokens.
+
+Todo el bloque de costo es de **toda la cuenta**, cuentas internas incluidas:
+lo que cuesta una pregunta de prueba se paga igual. Las consultas de arriba, en
+cambio, son solo del equipo de CS.
+
+Las dos partes salen de fuentes distintas y no suman lo mismo a propósito:
+
+- **Los KPIs de costo, llamadas y tokens, y los dos gráficos** salen de las métricas `AWS/Bedrock` de
+  CloudWatch: todo lo que la cuenta de prod le pidió a cada modelo. Incluye las
+  cuentas internas y los turnos que fallaron, y no dice de quién es cada llamada.
+- **La tabla y el tiempo de respuesta** salen de la memoria del agente, con
+  las cuentas internas marcadas. Solo tienen los turnos desde que el runtime
+  guarda el uso de cada llamada (ítem `OTHER[USAGE]`, ADR-0069 de
+  `analyst-agent`, en prod desde el 17/12/2026); en una semana sin detalle, la
+  tabla dice desde qué fecha lo hay. Los turnos que fallaron no quedan en la
+  memoria: CloudWatch los cuenta y la tabla no.
+
 ### La unidad es la consulta
 
 Todo el tablero cuenta **consultas**: preguntas que una persona le hizo al
-agente. Es lo único que significa lo mismo en los tres, aunque cada uno la
+agente. El bloque de costo es la excepción: cuenta llamadas al LLM y dólares,
+en una sección aparte y con sus propios títulos, nunca en un gráfico de
+consultas. Es lo único que significa lo mismo en los tres, aunque cada uno la
 guarde distinto —una fila de `turns`, una de `turnos`, un mensaje de rol USER en
 la memoria de AgentCore—. No hay selector de métrica: un tablero donde el mismo
 gráfico puede estar contando dos cosas distintas se lee mal apenas alguien manda
@@ -103,13 +178,15 @@ Todo por variables de entorno; ninguna es obligatoria.
 | `ANALYST_EXCLUIR_USUARIOS` | `dacuna,dbaldeon`                             | ver abajo |
 | `HOST` / `PORT`            | `0.0.0.0` / `8080`                            | dónde escucha `serve.py` |
 | `PUERTO_TABLERO`           | `8095`                                        | puerto publicado por compose |
+| `COLORES_PATH`             | `./colores.json`                              | dónde se guarda el color de cada persona; en Docker, `/srv/estado/colores.json`, en el volumen `tablero-estado` |
 | `UID_HOST` / `GID_HOST`    | `1000`                                        | con qué usuario corre el contenedor, para poder leer `~/.aws` |
 
 **El Agente CS excluye `dacuna` y `dbaldeon`**, las mismas cuentas internas que
 deja fuera LeIA: no son uso del equipo de CS, y `dacuna` sola es cerca de un
 tercio de las consultas del agente. Se comparan contra el nombre ya resuelto (la
 parte local del correo); un actor que Cognito no resuelve se excluye por su UUID
-corto o poniéndole nombre en `actors_map.json`.
+corto o poniéndole nombre en `actors_map.json`. En el bloque de costo sí se
+cuentan, marcadas: el costo es de toda la cuenta.
 
 **El Agente CS solo tiene los últimos 90 días.** La memoria de AgentCore borra
 cada evento a los 90 días (`eventExpiryDuration`), y el tablero no guarda copia:
@@ -127,10 +204,14 @@ Cada fuente se conecta con lo mínimo para leer:
 - **GDP** usa el rol `tablero`, que solo tiene `SELECT` (`db/04_rol_tablero.sh`
   en ese repo). Nunca el rol `agente`: ese escribe, y un proceso de reporting no
   tiene por qué poder.
-- **Agente CS** solo hace llamadas `list_*` a AgentCore y a Cognito. Las
-  credenciales son las del host, montadas en `/aws` en solo lectura.
+- **Agente CS** solo hace llamadas `list_*` a AgentCore y a Cognito, y
+  `cloudwatch:GetMetricData` para los tokens. Las credenciales son las del
+  host, montadas en `/aws` en solo lectura. Si CloudWatch o la memoria no
+  responden, el bloque de costo muestra lo que haya y avisa qué faltó; las
+  consultas no se ven afectadas.
 
-Lo único que este proceso escribe es su propio `data.js`.
+Lo único que este proceso escribe es su propio `data.js` y `colores.json`, el
+color que ya se le dio a cada persona.
 
 ---
 
@@ -152,7 +233,7 @@ Cuatro decisiones que vale explicitar:
 - **La hora es siempre la de Lima.** Sin convertir, todo lo de después de las
   19:00 cae en el día siguiente y los días pico salen corridos.
 - **Los nombres del Agente CS se resuelven contra Cognito**, porque el `actorId` es
-  un UUID y un pie con seis UUIDs no dice nada. Si el pool no se puede leer, el
+  un UUID y un gráfico con seis UUIDs no dice nada. Si el pool no se puede leer, el
   tablero muestra el UUID corto y sigue: que no se resuelva un nombre no es
   motivo para no mostrar el uso.
 - **`actors_map.json` pisa cualquier nombre.** Es la salida manual para los
@@ -167,12 +248,16 @@ Cuatro decisiones que vale explicitar:
 index.html        el tablero (Chart.js por CDN). Lee window.DASHBOARD_DATA.
 data.js           lo genera build_data.py. El versionado está vacío a propósito.
 build_data.py     orquesta: lee cada fuente, agrega y escribe data.js.
+colores.py        el color de cada persona: distinto de los demás y fijo.
+costos.py         precios del LLM por modelo y el costo armado por semana y día.
+colores.json      lo genera build_data.py; no se versiona. Borrarlo reasigna.
 serve.py          sirve la carpeta + /regenerar y /salud.
 fuentes/
   base.py         semanas, agregación y el formato del evento. No sabe de fuentes.
   leia.py         SQLite de LeIA        -> consultas
   gdp.py          Postgres de GDP       -> consultas
   analyst.py      AgentCore + Cognito   -> consultas  (Agente CS)
+                  CloudWatch + AgentCore -> uso del LLM: tokens por día y por llamada
 ```
 
 El corte es ese: **una fuente sabe de su origen y de nada más**, y devuelve
@@ -192,6 +277,10 @@ dónde salieron.
 2. Su línea en `AGENTES`, en `fuentes/__init__.py`.
 
 Nada más: selector, semanas, colores, KPIs y los tres gráficos salen solos.
+
+Para que muestre el bloque de costo, el módulo suma `leer_uso_diario(modelos,
+desde)` y `leer_llamadas()`, con las formas que describe `costos.py`, y sus
+modelos van en `PRECIOS`.
 
 ---
 

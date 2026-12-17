@@ -47,12 +47,18 @@ services:
       # dueño de esos archivos: no puede escribirlos ni queriendo.
       - leia-db:/datos/leia
       - ${AWS_DIR:-~/.aws}:/aws:ro
+      # El color que ya se le dio a cada persona. Sin volumen se pierde con cada
+      # `up --build` y se reasigna: alguien que cambió de color entre una semana
+      # y otra es justo lo que el color tiene que evitar.
+      - tablero-estado:/srv/estado
     networks: [ gdp ]
     ports:
       - "${PUERTO_TABLERO:-8095}:8080"
     restart: unless-stopped
 
 volumes:
+  # Este sí es de este compose: lo crea y es el único que escribe en él.
+  tablero-estado:
   leia-db:
     external: true
     name: ${LEIA_VOLUMEN:-leia-db-data}
