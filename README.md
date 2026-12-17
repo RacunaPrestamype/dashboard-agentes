@@ -61,29 +61,48 @@ par se va a parecer; el nombre en el eje dice siempre quién es cada una.
 
 Debajo de los gráficos de uso, para la misma semana elegida:
 
-- **KPIs**: costo de la semana, llamadas al LLM, costo promedio por llamada y
-  tokens de la semana.
-- **Costo por día**: el total de cada día. El tooltip lo abre por tipo de token.
+- **KPIs**: costo de la semana, llamadas al LLM, costo promedio por llamada,
+  tokens de la semana y **tiempo de respuesta promedio**.
+- **Costo del agente**, con un selector **Día / Semana**: el total de cada día
+  de la semana elegida, o el de cada semana (la elegida resaltada; clic en una
+  barra la elige, como en «Consultas por semana», y muestra la misma ventana de
+  10 semanas). El tooltip lo abre por tipo de token.
 - **Costo por tipo de token**: entrada sin caché, caché leída, caché escrita y
   salida. Cada tipo tiene otro precio; en el Agente CS casi toda la entrada
   sale de la caché, y lo que más pesa es la caché escrita y la salida.
 - **Tokens por llamada**: una fila por llamada al LLM, con usuario, posición en
   el turno («2 de 3»), los cuatro tipos de token, latencia y costo. El turno
-  más reciente va primero, y un borde separa un turno del otro.
+  más reciente va primero, y un borde separa un turno del otro. Las llamadas de
+  cuentas internas aparecen en gris, con la etiqueta «interna».
+
+**El tiempo de respuesta es por consulta**: la suma de la latencia de las
+llamadas al LLM de cada turno, que van una tras otra. Es un piso: no incluye lo
+que tardan las herramientas (las consultas a la base), porque el runtime guarda
+la latencia de cada llamada al modelo y no la del turno entero. Sale del
+detalle por llamada, así que cubre lo mismo que la tabla: con las cuentas
+internas (el tiempo es del agente, no de quién pregunta) y desde que el agente
+guarda ese detalle. Un turno con alguna llamada sin
+latencia no entra en el promedio.
 
 Es un **estimado**: tokens medidos × el precio de lista de `costos.py`. No es
 la factura de AWS. Si cambia un precio, se corrige ahí y la próxima
 regeneración recalcula toda la historia, porque lo que se guarda son tokens.
 
+Todo el bloque de costo es de **toda la cuenta**, cuentas internas incluidas:
+lo que cuesta una pregunta de prueba se paga igual. Las consultas de arriba, en
+cambio, son solo del equipo de CS.
+
 Las dos partes salen de fuentes distintas y no suman lo mismo a propósito:
 
-- **Los KPIs y los dos gráficos** salen de las métricas `AWS/Bedrock` de
+- **Los KPIs de costo, llamadas y tokens, y los dos gráficos** salen de las métricas `AWS/Bedrock` de
   CloudWatch: todo lo que la cuenta de prod le pidió a cada modelo. Incluye las
   cuentas internas y los turnos que fallaron, y no dice de quién es cada llamada.
-- **La tabla** sale de la memoria del agente, con el mismo filtro de cuentas
-  internas que las consultas. Solo tiene los turnos desde que el runtime guarda
-  el uso de cada llamada (ítem `OTHER[USAGE]`, ADR-0069 de `analyst-agent`):
-  hasta que ese cambio está en prod, la tabla avisa que todavía no hay detalle.
+- **La tabla y el tiempo de respuesta** salen de la memoria del agente, con
+  las cuentas internas marcadas. Solo tienen los turnos desde que el runtime
+  guarda el uso de cada llamada (ítem `OTHER[USAGE]`, ADR-0069 de
+  `analyst-agent`, en prod desde el 17/12/2026); en una semana sin detalle, la
+  tabla dice desde qué fecha lo hay. Los turnos que fallaron no quedan en la
+  memoria: CloudWatch los cuenta y la tabla no.
 
 ### La unidad es la consulta
 
@@ -166,7 +185,8 @@ Todo por variables de entorno; ninguna es obligatoria.
 deja fuera LeIA: no son uso del equipo de CS, y `dacuna` sola es cerca de un
 tercio de las consultas del agente. Se comparan contra el nombre ya resuelto (la
 parte local del correo); un actor que Cognito no resuelve se excluye por su UUID
-corto o poniéndole nombre en `actors_map.json`.
+corto o poniéndole nombre en `actors_map.json`. En el bloque de costo sí se
+cuentan, marcadas: el costo es de toda la cuenta.
 
 **El Agente CS solo tiene los últimos 90 días.** La memoria de AgentCore borra
 cada evento a los 90 días (`eventExpiryDuration`), y el tablero no guarda copia:

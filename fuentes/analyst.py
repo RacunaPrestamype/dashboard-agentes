@@ -24,7 +24,8 @@ pool (hoy, uno de nueve).
   sin usuario.
 - `leer_llamadas()`: el item `OTHER[USAGE]` que el runtime agrega a cada turno
   desde el ADR-0069 del agente, con los tokens de cada llamada. Sale de los
-  mismos eventos que las consultas, con el mismo filtro de cuentas internas.
+  mismos eventos que las consultas, pero **con** las cuentas internas, marcadas:
+  el costo es de toda la cuenta, igual que lo que mide CloudWatch.
 
 La memoria es de solo lectura desde acá: todas las llamadas son `list_*`.
 """
@@ -158,8 +159,13 @@ def nombres() -> dict[str, str]:
 
 # -------------------------------------------------------------- la memoria
 @functools.lru_cache(maxsize=1)
-def _eventos() -> tuple[tuple[str, datetime, dict], ...]:
-    """(nombre, cuándo, evento) de toda la memoria, sin las cuentas internas.
+def _eventos() -> tuple[tuple[str, datetime, dict, bool], ...]:
+    """(nombre, cuándo, evento, interna) de toda la memoria.
+
+    `interna` marca las cuentas de ANALYST_EXCLUIR_USUARIOS. Cada lectura decide
+    qué hacer con ellas: las consultas las dejan fuera (no son uso del equipo de
+    CS) y el detalle por llamada las incluye, marcadas (el costo es de toda la
+    cuenta).
 
     Las consultas y el detalle por llamada salen de los mismos eventos: se leen
     una vez por corrida de build_data. Si AWS falla no queda nada en caché y la
@@ -187,12 +193,10 @@ def _eventos() -> tuple[tuple[str, datetime, dict], ...]:
     salida = []
     for ev in eventos:
         nombre = mapa.get(ev["actorId"]) or ev["actorId"][:8]
-        if nombre.lower() in excluidos:
-            continue
         cuando = ev["eventTimestamp"]
         if isinstance(cuando, str):
             cuando = datetime.fromisoformat(cuando)
-        salida.append((nombre, cuando, ev))
+        salida.append((nombre, cuando, ev, nombre.lower() in excluidos))
     return tuple(salida)
 
 
@@ -205,9 +209,10 @@ def _items(ev: dict, rol: str):
 
 
 def leer() -> list[dict]:
-    """Los eventos del Agente CS. Levanta si AWS no responde."""
+    """Los eventos del Agente CS, sin las cuentas internas. Levanta si AWS no
+    responde."""
     return [base.evento(nombre, cuando)
-            for nombre, cuando, ev in _eventos()
+            for nombre, cuando, ev, interna in _eventos() if not interna
             for _ in _items(ev, "USER")]
 
 
@@ -219,11 +224,12 @@ TIPOS = ("input", "cache_read", "cache_write", "output")
 def leer_llamadas() -> list[dict]:
     """Una fila por llamada al LLM, desde el item `OTHER[USAGE]` de cada turno.
 
-    Los turnos de antes de que el runtime guardara el uso no lo traen y no
-    aportan filas. Un item que no se puede leer se saltea: es medición, no
-    motivo para dejar al agente sin datos."""
+    Incluye las cuentas internas, con `interna: True`. Los turnos de antes de
+    que el runtime guardara el uso no lo traen y no aportan filas. Un item que
+    no se puede leer se saltea: es medición, no motivo para dejar al agente sin
+    datos."""
     filas = []
-    for nombre, cuando, ev in _eventos():
+    for nombre, cuando, ev, interna in _eventos():
         for texto in _items(ev, "OTHER"):
             if not texto.startswith(USAGE):
                 continue
@@ -234,6 +240,7 @@ def leer_llamadas() -> list[dict]:
             for n, c in enumerate(llamadas, start=1):
                 filas.append({
                     "usuario": nombre,
+                    "interna": interna,
                     "cuando": base.evento(nombre, cuando)["cuando"],
                     "turno": ev.get("eventId", ""),
                     "n": n,

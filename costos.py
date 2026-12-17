@@ -9,8 +9,9 @@ Una fuente con uso del LLM entrega dos listas (ver `fuentes/analyst.py`):
 
     dias      {"fecha": date, "modelo", "llamadas", "input", "cache_read",
                "cache_write", "output"}   — el total de la cuenta, sin usuario
-    llamadas  {"usuario", "cuando": datetime(Lima), "turno", "n", "de", "modelo",
-               "input", "cache_read", "cache_write", "output", "latencia_ms"}
+    llamadas  {"usuario", "interna", "cuando": datetime(Lima), "turno", "n", "de",
+               "modelo", "input", "cache_read", "cache_write", "output",
+               "latencia_ms"}   — `interna`: cuenta de las que no cuentan como uso
 
 `input` es la entrada SIN caché: los cuatro tipos suman sin contar dos veces.
 """
@@ -110,6 +111,7 @@ def por_semana(dias: list[dict], llamadas: list[dict], ancla: date,
             "cuando": f["cuando"].strftime("%d/%m %H:%M"),
             "dia": f["cuando"].weekday(),
             "usuario": f["usuario"],
+            "interna": bool(f.get("interna")),
             "turno": f["turno"],
             "n": f["n"],
             "de": f["de"],
