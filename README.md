@@ -19,17 +19,29 @@ No levanta ningún agente ni escribe en ninguna fuente: solo lee.
 
 ## 1. Qué muestra
 
-Arriba, cuatro KPIs de la semana elegida: **total**, **usuarios activos**,
-**promedio por día** y **día pico**.
+Arriba, ocho KPIs de la semana elegida, en dos filas: **consultas**,
+**usuarios activos**, **promedio por día**, **costo de la semana**, **tiempo de
+respuesta promedio**, **costo por llamada**, **llamadas al LLM** y **tokens de
+la semana**. Los cinco de costo son del uso del LLM: hoy solo los tiene el
+Agente CS, y en los otros agentes quedan en «–» y lo dicen.
 
-Abajo, los tres gráficos del tablero de LeIA:
+Abajo, a la izquierda:
 
 - **Barras horizontales — % de uso por usuario.** Las 7 personas que más
   usaron el agente en la semana, de mayor a menor, y una octava barra «Otros»
   con el resto. Cada barra dice cantidad y porcentaje. Responde *quién* está
   usando el agente.
-- **Barras — por semana.** Todas las semanas desde la primera, con la elegida
-  resaltada. Clic en una barra la selecciona. Responde *cómo viene la adopción*.
+- **Barras horizontales — consultas por semana.** Con el mismo estilo: una
+  barra por semana, la más reciente arriba, la elegida resaltada y la cantidad
+  al final. Muestra 10 semanas a la vez, con ‹ › para el resto; clic en una
+  barra la elige. Responde *cómo viene la adopción*.
+
+A la derecha:
+
+- **Costo del agente**, con un selector **Día / Semana**: el costo de cada día
+  de la semana elegida, o el de cada semana (la elegida resaltada; clic en una
+  barra la elige, y muestra las mismas 10 semanas que las consultas). El
+  tooltip lo abre por tipo de token.
 - **Líneas — por usuario y día de la semana.** Una línea por persona, de lunes a
   domingo. Responde *cómo se reparte la semana* y quién sostiene el uso.
 
@@ -59,29 +71,16 @@ par se va a parecer; el nombre en el eje dice siempre quién es cada una.
 
 ### Costo estimado del LLM (solo Agente CS)
 
-Debajo de los gráficos de uso, para la misma semana elegida:
-
-- **KPIs**: costo de la semana, llamadas al LLM, costo promedio por llamada,
-  tokens de la semana y **tiempo de respuesta promedio**.
-- **Costo del agente**, con un selector **Día / Semana**: el total de cada día
-  de la semana elegida, o el de cada semana (la elegida resaltada; clic en una
-  barra la elige, como en «Consultas por semana», y muestra la misma ventana de
-  10 semanas). El tooltip lo abre por tipo de token.
-- **Costo por tipo de token**: entrada sin caché, caché leída, caché escrita y
-  salida. Cada tipo tiene otro precio; en el Agente CS casi toda la entrada
-  sale de la caché, y lo que más pesa es la caché escrita y la salida.
-- **Tokens por llamada**: una fila por llamada al LLM, con usuario, posición en
-  el turno («2 de 3»), los cuatro tipos de token, latencia y costo. El turno
-  más reciente va primero, y un borde separa un turno del otro. Las llamadas de
-  cuentas internas aparecen en gris, con la etiqueta «interna».
+Son los cinco KPIs de costo de arriba y el gráfico «Costo del agente» (ver
+§ 1). Todo es de la semana elegida.
 
 **El tiempo de respuesta es por consulta**: la suma de la latencia de las
 llamadas al LLM de cada turno, que van una tras otra. Es un piso: no incluye lo
 que tardan las herramientas (las consultas a la base), porque el runtime guarda
 la latencia de cada llamada al modelo y no la del turno entero. Sale del
-detalle por llamada, así que cubre lo mismo que la tabla: con las cuentas
-internas (el tiempo es del agente, no de quién pregunta) y desde que el agente
-guarda ese detalle. Un turno con alguna llamada sin
+detalle por llamada: con las cuentas internas (el tiempo es del agente, no de
+quién pregunta) y desde que el agente guarda ese detalle; en una semana de
+antes, el KPI dice desde qué fecha hay. Un turno con alguna llamada sin
 latencia no entra en el promedio.
 
 Es un **estimado**: tokens medidos × el precio de lista de `costos.py`. No es
@@ -94,15 +93,15 @@ cambio, son solo del equipo de CS.
 
 Las dos partes salen de fuentes distintas y no suman lo mismo a propósito:
 
-- **Los KPIs de costo, llamadas y tokens, y los dos gráficos** salen de las métricas `AWS/Bedrock` de
-  CloudWatch: todo lo que la cuenta de prod le pidió a cada modelo. Incluye las
-  cuentas internas y los turnos que fallaron, y no dice de quién es cada llamada.
-- **La tabla y el tiempo de respuesta** salen de la memoria del agente, con
-  las cuentas internas marcadas. Solo tienen los turnos desde que el runtime
-  guarda el uso de cada llamada (ítem `OTHER[USAGE]`, ADR-0069 de
-  `analyst-agent`, en prod desde el 17/12/2026); en una semana sin detalle, la
-  tabla dice desde qué fecha lo hay. Los turnos que fallaron no quedan en la
-  memoria: CloudWatch los cuenta y la tabla no.
+- **El costo, el costo por llamada, las llamadas, los tokens y el gráfico**
+  salen de las métricas `AWS/Bedrock` de CloudWatch: todo lo que la cuenta de
+  prod le pidió a cada modelo. Incluye las cuentas internas y los turnos que
+  fallaron, y no dice de quién es cada llamada.
+- **El tiempo de respuesta** sale de la memoria del agente: el detalle de cada
+  llamada, con las cuentas internas incluidas. Solo cubre los turnos desde que
+  el runtime guarda ese detalle (ítem `OTHER[USAGE]`, ADR-0069 de
+  `analyst-agent`, en prod desde el 17/12/2026). Los turnos que fallaron no
+  quedan en la memoria: CloudWatch los cuenta y el tiempo no.
 
 ### La unidad es la consulta
 
