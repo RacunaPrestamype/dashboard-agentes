@@ -20,32 +20,39 @@ No levanta ningún agente ni escribe en ninguna fuente: solo lee.
 ## 1. Qué muestra
 
 Arriba, ocho KPIs de la semana elegida, en dos filas: **consultas**,
-**usuarios activos**, **promedio por día**, **costo de la semana**, **tiempo de
-respuesta promedio**, **costo por llamada**, **llamadas al LLM** y **tokens de
-la semana**. Los cinco de costo son del uso del LLM: hoy solo los tiene el
-Agente CS, y en los otros agentes quedan en «–». Los KPIs no llevan notas a
-la vista: lo que hay que aclarar de uno (que el costo es un estimado, qué mide
-el tiempo de respuesta) va en su tooltip.
+**usuarios activos**, **promedio por día**, **tiempo de respuesta promedio**,
+**costo del mes**, **costo de la semana**, **costo por llamada** y **llamadas
+al LLM**: la segunda fila es la del costo, del mes a la llamada. El mes es el
+del lunes de la semana elegida (la del 30/11 al 06/12 muestra noviembre), y
+suma todos sus días, también los que caen en las semanas vecinas. Los cinco del uso del LLM
+—el tiempo y los cuatro de costo— hoy solo los tiene el Agente CS, y en los
+otros agentes quedan en «–». Los KPIs no llevan notas a la vista: lo que hay
+que aclarar de uno (que el costo es un estimado, qué mide el tiempo de
+respuesta, qué mes es y desde cuándo hay datos) va en su tooltip.
 
 Abajo, a la izquierda:
 
 - **Barras horizontales — % de uso por usuario.** Las 7 personas que más
   usaron el agente en la semana, de mayor a menor, y una octava barra «Otros»
-  con el resto. Cada barra dice cantidad y porcentaje. Responde *quién* está
-  usando el agente.
+  con el resto. Cada barra dice cantidad y porcentaje; el tooltip suma, si el
+  agente registra su uso del LLM, el costo de esa persona en la semana y en el
+  mes (ver § Costo estimado). Responde *quién* está usando el agente, y cuánto
+  cuesta.
 - **Barras horizontales — consultas por semana.** Con el mismo estilo: una
   barra por semana, la más reciente arriba, la elegida resaltada y la cantidad
-  al final. Muestra 10 semanas a la vez, con ‹ › para el resto; clic en una
-  barra la elige. Responde *cómo viene la adopción*.
+  al final. Si el agente registra su uso del LLM (hoy, el Agente CS), el rótulo
+  es «cantidad - costo de la semana», p. ej. `42 - $3.18`. Muestra 10 semanas
+  a la vez, con ‹ › para el resto; clic en una barra la elige. Responde *cómo
+  viene la adopción*, y cuánto cuesta.
 
 A la derecha:
 
-- **Costo del agente**, con un selector **Día / Semana**: el costo de cada día
-  de la semana elegida, o el de cada semana (la elegida resaltada; clic en una
-  barra la elige, y muestra las mismas 10 semanas que las consultas). El
-  tooltip lo abre por tipo de token.
 - **Líneas — por usuario y día de la semana.** Una línea por persona, de lunes a
-  domingo. Responde *cómo se reparte la semana* y quién sostiene el uso.
+  domingo. Si el agente registra su uso del LLM, al fondo va una barra pálida
+  por día con el costo estimado total, en su propio eje a la derecha (las
+  consultas, a la izquierda), y el tooltip de cada punto dice lo que costó esa
+  persona ese día. Responde *cómo se reparte la semana*, quién sostiene el uso
+  y qué días cuestan más.
 
 ### Cada persona tiene su color
 
@@ -73,8 +80,10 @@ par se va a parecer; el nombre en el eje dice siempre quién es cada una.
 
 ### Costo estimado del LLM (solo Agente CS)
 
-Son los cinco KPIs de costo de arriba y el gráfico «Costo del agente» (ver
-§ 1). Todo es de la semana elegida.
+Son los cinco KPIs del uso del LLM de arriba, el costo de cada persona en los
+tooltips de «% de uso por usuario» y de las líneas, el costo al lado de cada
+semana en «Consultas por semana» y las barras de fondo de las líneas (ver § 1).
+Todo es de la semana elegida, salvo los costos del mes.
 
 **El tiempo de respuesta es por consulta**: la suma de la latencia de las
 llamadas al LLM de cada turno, que van una tras otra. Es un piso: no incluye lo
@@ -95,22 +104,31 @@ cambio, son solo del equipo de CS.
 
 Las dos partes salen de fuentes distintas y no suman lo mismo a propósito:
 
-- **El costo, el costo por llamada, las llamadas, los tokens y el gráfico**
-  salen de las métricas `AWS/Bedrock` de CloudWatch: todo lo que la cuenta de
-  prod le pidió a cada modelo. Incluye las cuentas internas y los turnos que
-  fallaron, y no dice de quién es cada llamada.
-- **El tiempo de respuesta** sale de la memoria del agente: el detalle de cada
-  llamada, con las cuentas internas incluidas. Solo cubre los turnos desde que
-  el runtime guarda ese detalle (ítem `OTHER[USAGE]`, ADR-0069 de
-  `analyst-agent`, en prod desde el 17/12/2026). Los turnos que fallaron no
-  quedan en la memoria: CloudWatch los cuenta y el tiempo no.
+- **El costo de la semana, del mes, de cada semana y de cada día, el costo por
+  llamada y las llamadas** salen de las métricas `AWS/Bedrock` de CloudWatch:
+  todo lo que la cuenta de prod le pidió a cada modelo. Incluye las cuentas
+  internas y los turnos que fallaron, y no dice de quién es cada llamada.
+- **El tiempo de respuesta y el costo de cada persona** salen de la memoria del
+  agente: el detalle de cada llamada, con su usuario y las cuentas internas
+  incluidas. Solo cubre los turnos desde que el runtime guarda ese detalle
+  (ítem `OTHER[USAGE]`, ADR-0069 de `analyst-agent`, en prod desde el
+  17/12/2026). Los turnos que fallaron no quedan en la memoria: CloudWatch los
+  cuenta y estos no. Por eso las personas no suman el costo de la semana:
+  faltan las cuentas internas, que no tienen barra, y lo que falló. Para un
+  rango sin detalle el tooltip muestra «–», y si el rango arranca antes del
+  detalle, el encabezado lo dice: «Costo (desde el 17/12):».
 
 ### La unidad es la consulta
 
 Todo el tablero cuenta **consultas**: preguntas que una persona le hizo al
-agente. El bloque de costo es la excepción: cuenta llamadas al LLM y dólares,
-en una sección aparte y con sus propios títulos, nunca en un gráfico de
-consultas. Es lo único que significa lo mismo en los tres, aunque cada uno la
+agente. Los KPIs de costo son la excepción: cuentan llamadas al LLM y dólares,
+y lo dicen en su título. El costo se cruza con las consultas en dos lugares,
+siempre marcado como dólares para que no se lea como otra cantidad de
+consultas: el rótulo de «Consultas por semana», que suma el costo de la semana
+al lado de la cantidad con «$» (la barra sigue midiendo consultas), y las
+barras pálidas detrás de las líneas, en su propio eje a la derecha. Ojo al
+dividir uno por otro: el costo incluye las cuentas internas y las consultas
+no. La consulta es lo único que significa lo mismo en los tres, aunque cada uno la
 guarde distinto —una fila de `turns`, una de `turnos`, un mensaje de rol USER en
 la memoria de AgentCore—. No hay selector de métrica: un tablero donde el mismo
 gráfico puede estar contando dos cosas distintas se lee mal apenas alguien manda
